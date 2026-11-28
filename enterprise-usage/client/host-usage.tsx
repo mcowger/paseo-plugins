@@ -1,7 +1,15 @@
 import { getPaseoClient, type PluginPopoverProps } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext, type ComponentType, type ReactNode } from "react";
+import {
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { accountSelectionKey, decodePublishedUsage } from "../shared/published-usage";
+import { activeRefreshMs } from "../shared/staleness";
 import type { Account } from "../shared/usage";
 
 type Target = { hostId: string; localHostId: string; selectedAccounts?: readonly string[] };
@@ -19,7 +27,8 @@ export function useUsageTarget(hostId: string) {
 export function publishedUsageOptions(hostId: string) {
   return {
     queryKey: ["enterprise-usage", "published", hostId],
-    queryFn: async () => decodePublishedUsage((await getPaseoClient(hostId).providers.listUsage()).providers),
+    queryFn: async () =>
+      decodePublishedUsage((await getPaseoClient(hostId).providers.listUsage()).providers),
     staleTime: 30_000,
     retry: false as const,
     networkMode: "always" as const,
@@ -35,14 +44,38 @@ export function useHostUsage(hostId: string, enabled = true) {
   });
 }
 
-export function selectAccounts(accounts: Account[], provider: "claude" | "codex", selected?: readonly string[]) {
-  return selected === undefined ? accounts : accounts.filter((account) => selected.includes(accountSelectionKey(provider, account.id)));
+export function selectAccounts(
+  accounts: Account[],
+  provider: "claude" | "codex",
+  selected?: readonly string[],
+) {
+  return selected === undefined
+    ? accounts
+    : accounts.filter((account) => selected.includes(accountSelectionKey(provider, account.id)));
 }
 
 // Popovers are rendered by the host outside the sidebar's React context tree.
-export function useUsagePopover(Content: ComponentType<PluginPopoverProps>, host: PluginPopoverProps["host"]) {
+export function useUsagePopover(
+  Content: ComponentType<PluginPopoverProps>,
+  host: PluginPopoverProps["host"],
+) {
   const target = useUsageTarget(host.id);
   return function TargetPopover(props: PluginPopoverProps) {
-    return <UsageTarget {...target}><Content {...props} host={host} /></UsageTarget>;
+    return (
+      <UsageTarget {...target}>
+        <Content {...props} host={host} />
+      </UsageTarget>
+    );
   };
+}
+
+export const verticalItemWidth = 60;
+
+export function useActiveRefresh(refresh: () => void) {
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    const timer = setInterval(() => latest.current(), activeRefreshMs);
+    return () => clearInterval(timer);
+  }, []);
 }

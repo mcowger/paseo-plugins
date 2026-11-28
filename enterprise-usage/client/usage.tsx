@@ -19,10 +19,19 @@ import {
 } from "react-native";
 import { type DisplayAs, displayPreferences } from "../shared/preferences";
 import type { SidebarOptions } from "../shared/sidebar";
+import { sidebarStatus } from "../shared/staleness";
 import { type Account, type Balance, codexUsageRpc, usageRpc } from "../shared/usage";
-import { meterColor } from "./meter-color";
+import {
+  publishedUsageOptions,
+  selectAccounts,
+  useActiveRefresh,
+  useUsagePopover,
+  useUsageTarget,
+  verticalItemWidth,
+} from "./host-usage";
+
 import { usageLogos } from "./logos";
-import { publishedUsageOptions, selectAccounts, useUsagePopover, useUsageTarget } from "./host-usage";
+import { meterColor } from "./meter-color";
 
 type Theme = PluginSurfaceProps["theme"];
 function Interactive({
@@ -101,9 +110,17 @@ function useUsage(hostId: string) {
   const queryClient = useQueryClient();
   const target = useUsageTarget(hostId);
   const remote = target.hostId !== target.localHostId;
-  const read = async (refresh = false) => remote
-    ? { accounts: (await queryClient.fetchQuery({ ...publishedUsageOptions(hostId), ...(refresh ? { staleTime: 0 } : {}) })).claude }
-    : call({ refresh });
+  const read = async (refresh = false) =>
+    remote
+      ? {
+          accounts: (
+            await queryClient.fetchQuery({
+              ...publishedUsageOptions(hostId),
+              ...(refresh ? { staleTime: 0 } : {}),
+            })
+          ).claude,
+        }
+      : call({ refresh });
   const queryKey = ["enterprise-usage", "claude", hostId];
   const query = useQuery({
     queryKey,
@@ -113,7 +130,10 @@ function useUsage(hostId: string) {
     refetchIntervalInBackground: false,
     retry: false,
     networkMode: "always",
-    select: (data) => ({ ...data, accounts: selectAccounts(data.accounts, "claude", target.selectedAccounts) }),
+    select: (data) => ({
+      ...data,
+      accounts: selectAccounts(data.accounts, "claude", target.selectedAccounts),
+    }),
   });
   const refresh = useMutation({
     mutationFn: () => read(true),
@@ -121,16 +141,30 @@ function useUsage(hostId: string) {
     retry: false,
     onSuccess: (data) => queryClient.setQueryData(queryKey, data),
   });
-  return { query, refresh, busy: query.isFetching || refresh.isPending, remote, selectedAccounts: target.selectedAccounts };
+  return {
+    query,
+    refresh,
+    busy: query.isFetching || refresh.isPending,
+    remote,
+    selectedAccounts: target.selectedAccounts,
+  };
 }
 function useCodexUsage(hostId: string) {
   const call = useRpc(codexUsageRpc);
   const queryClient = useQueryClient();
   const target = useUsageTarget(hostId);
   const remote = target.hostId !== target.localHostId;
-  const read = async (refresh = false) => remote
-    ? { accounts: (await queryClient.fetchQuery({ ...publishedUsageOptions(hostId), ...(refresh ? { staleTime: 0 } : {}) })).codex }
-    : call({ refresh });
+  const read = async (refresh = false) =>
+    remote
+      ? {
+          accounts: (
+            await queryClient.fetchQuery({
+              ...publishedUsageOptions(hostId),
+              ...(refresh ? { staleTime: 0 } : {}),
+            })
+          ).codex,
+        }
+      : call({ refresh });
   const queryKey = ["enterprise-usage", "codex", hostId];
   const query = useQuery({
     queryKey,
@@ -140,7 +174,10 @@ function useCodexUsage(hostId: string) {
     refetchIntervalInBackground: false,
     retry: false,
     networkMode: "always",
-    select: (data) => ({ ...data, accounts: selectAccounts(data.accounts, "codex", target.selectedAccounts) }),
+    select: (data) => ({
+      ...data,
+      accounts: selectAccounts(data.accounts, "codex", target.selectedAccounts),
+    }),
   });
   const refresh = useMutation({
     mutationFn: () => read(true),
@@ -148,7 +185,13 @@ function useCodexUsage(hostId: string) {
     retry: false,
     onSuccess: (data) => queryClient.setQueryData(queryKey, data),
   });
-  return { query, refresh, busy: query.isFetching || refresh.isPending, remote, selectedAccounts: target.selectedAccounts };
+  return {
+    query,
+    refresh,
+    busy: query.isFetching || refresh.isPending,
+    remote,
+    selectedAccounts: target.selectedAccounts,
+  };
 }
 function Meter({
   value,
@@ -208,17 +251,17 @@ export function ClaudeUsageSidebar({
   options,
 }: PluginSidebarItemProps & { options: SidebarOptions }) {
   const vertical = options.orientation === "vertical";
-  const { query } = useUsage(host.id);
+  const { query, refresh } = useUsage(host.id);
   const accounts = query.data?.accounts ?? [];
   const Details = useUsagePopover(UsageDetails, host);
   const open = () => openPopover(Details);
+  useActiveRefresh(() => refresh.mutate());
   if (!accounts.length) return null;
   return (
     <View style={{ gap: 4, minWidth: 0 }}>
       {accounts.map((account) => {
         const item = summary(account);
-        const stale = account.stale || query.isError;
-        const status = stale ? "Stale" : account.status !== "available" ? "Unavailable" : null;
+        const status = sidebarStatus(account, query.isError);
         return (
           <Interactive
             key={account.id}
@@ -229,6 +272,7 @@ export function ClaudeUsageSidebar({
             onPress={open}
             style={{
               minHeight: 32,
+              ...(vertical ? { width: verticalItemWidth } : {}),
               minWidth: 0,
               paddingHorizontal: 8,
               paddingVertical: 4,
@@ -243,26 +287,39 @@ export function ClaudeUsageSidebar({
               style={{ width: 14, height: 14, tintColor: theme.colors.foregroundMuted }}
             />
             {item?.value !== null && item?.value !== undefined ? (
-              <View style={vertical ? { height: options.meterHeight, alignItems: "center" } : { flex: 1, minWidth: 12 }}>
-                <Meter value={item.value} theme={theme} label={item.label} quiet vertical={vertical} meterHeight={options.meterHeight} />
+              <View
+                style={
+                  vertical
+                    ? { height: options.meterHeight, alignItems: "center" }
+                    : { flex: 1, minWidth: 12 }
+                }
+              >
+                <Meter
+                  value={item.value}
+                  theme={theme}
+                  label={item.label}
+                  quiet
+                  vertical={vertical}
+                  meterHeight={options.meterHeight}
+                />
               </View>
             ) : null}
             {options.showPercent || (item?.value == null && !item?.balance) ? (
-            <Text
-              numberOfLines={1}
-              style={{
-                color: theme.colors.foreground,
-                fontSize: 12,
-                fontVariant: ["tabular-nums"],
-                flexShrink: 1,
-              }}
-            >
-              {item?.value !== null && item?.value !== undefined
-                ? percent(item.value)
-                : item?.balance
-                  ? amount(item.balance.remaining)
-                  : (status ?? "Not reported")}
-            </Text>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: theme.colors.foreground,
+                  fontSize: 12,
+                  fontVariant: ["tabular-nums"],
+                  flexShrink: 1,
+                }}
+              >
+                {item?.value !== null && item?.value !== undefined
+                  ? percent(item.value)
+                  : item?.balance
+                    ? amount(item.balance.remaining)
+                    : (status ?? "Not reported")}
+              </Text>
             ) : null}
             {status && (item?.value != null || (!options.showPercent && item?.balance)) ? (
               <Text style={{ color: theme.colors.statusWarning, fontSize: 11 }}>{status}</Text>
@@ -815,12 +872,13 @@ export function CodexUsageSidebar({
   options,
 }: PluginSidebarItemProps & { options: SidebarOptions }) {
   const vertical = options.orientation === "vertical";
-  const { query } = useCodexUsage(host.id);
+  const { query, refresh } = useCodexUsage(host.id);
   const settings = useSettings(displayPreferences);
   const displayAs = settings.status === "ready" ? settings.values.displayAs : "used";
   const accounts = query.data?.accounts ?? [];
   const Details = useUsagePopover(CodexUsageDetails, host);
   const open = () => openPopover(Details);
+  useActiveRefresh(() => refresh.mutate());
   if (!accounts.length) return null;
   return (
     <View style={{ gap: 4, minWidth: 0 }}>
@@ -832,12 +890,7 @@ export function CodexUsageSidebar({
             : displayAs === "used"
               ? item.value
               : Math.max(0, 100 - item.value);
-        const status =
-          account.stale || query.isError
-            ? "Stale"
-            : account.status !== "available"
-              ? "Unavailable"
-              : null;
+        const status = sidebarStatus(account, query.isError);
         const money = item?.balance?.unit === "usd";
         const fallbackValue = item?.balance
           ? item.balance.limit === null || displayAs === "remaining"
@@ -859,6 +912,7 @@ export function CodexUsageSidebar({
             onPress={open}
             style={{
               minHeight: 32,
+              ...(vertical ? { width: verticalItemWidth } : {}),
               minWidth: 0,
               paddingHorizontal: 8,
               paddingVertical: 4,
@@ -873,27 +927,41 @@ export function CodexUsageSidebar({
               style={{ width: 14, height: 14, tintColor: theme.colors.foregroundMuted }}
             />
             {value !== null ? (
-              <View style={vertical ? { height: options.meterHeight, alignItems: "center" } : { flex: 1, minWidth: 12 }}>
-                <Meter value={value} theme={theme} label={item?.label ?? "Codex usage"} quiet vertical={vertical} meterHeight={options.meterHeight} usedPct={item?.value ?? null} />
+              <View
+                style={
+                  vertical
+                    ? { height: options.meterHeight, alignItems: "center" }
+                    : { flex: 1, minWidth: 12 }
+                }
+              >
+                <Meter
+                  value={value}
+                  theme={theme}
+                  label={item?.label ?? "Codex usage"}
+                  quiet
+                  vertical={vertical}
+                  meterHeight={options.meterHeight}
+                  usedPct={item?.value ?? null}
+                />
               </View>
             ) : null}
             {options.showPercent || (value === null && !item?.balance) ? (
-            <Text
-              numberOfLines={1}
-              style={{
-                color: theme.colors.foreground,
-                fontSize: 12,
-                fontVariant: ["tabular-nums"],
-                flexShrink: 1,
-              }}
-            >
-              {value !== null && item ? codexPercent(item.value, displayAs) : fallback}
-              {item?.balance?.id !== "spend" &&
-              item?.balance?.unit === "credits" &&
-              (value !== null || fallbackValue !== null) ? (
-                <Text style={{ color: theme.colors.foregroundMuted }}> cr</Text>
-              ) : null}
-            </Text>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: theme.colors.foreground,
+                  fontSize: 12,
+                  fontVariant: ["tabular-nums"],
+                  flexShrink: 1,
+                }}
+              >
+                {value !== null && item ? codexPercent(item.value, displayAs) : fallback}
+                {item?.balance?.id !== "spend" &&
+                item?.balance?.unit === "credits" &&
+                (value !== null || fallbackValue !== null) ? (
+                  <Text style={{ color: theme.colors.foregroundMuted }}> cr</Text>
+                ) : null}
+              </Text>
             ) : null}
             {status && (value !== null || (!options.showPercent && item?.balance)) ? (
               <Text style={{ color: theme.colors.statusWarning, fontSize: 11 }}>{status}</Text>

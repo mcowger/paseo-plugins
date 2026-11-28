@@ -8,5 +8,14 @@ export const hostPreferences = defineSettings({
   schema: z.object({
     hostIds: z.array(z.string()).optional(),
     accounts: z.record(z.string(), z.array(z.string())).default({}),
+    labels: z.record(z.string(), z.string().max(40)).default({}),
   }),
 });
+
+export function hostSectionLabel(
+  labels: Readonly<Record<string, string>>,
+  hostId: string,
+  fallback: string,
+) {
+  return labels[hostId]?.trim() || fallback;
+}
