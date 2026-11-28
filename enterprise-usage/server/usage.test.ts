@@ -22,9 +22,11 @@ describe("Claude Enterprise usage", () => {
       expiresAt: null,
       subscriptionType: "max",
     });
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ five_hour: { utilization: 10 } }), { status: 200 }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ five_hour: { utilization: 10 } }), { status: 200 }),
+      );
     vi.stubGlobal("fetch", fetchMock);
     const reader = createUsageReader();
     try {

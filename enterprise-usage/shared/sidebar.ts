@@ -8,8 +8,12 @@ export const sidebarPreferences = defineSettings({
   schema: z.object({
     orientation: z.enum(["horizontal", "vertical"]).default("horizontal"),
     meterHeight: z.number().int().min(16).max(240).default(56),
-    providers: z.array(z.enum(["claude", "codex", "openrouter"])).default(["claude", "codex", "openrouter"]),
-    openRouterValues: z.array(z.enum(["daily", "weekly", "monthSpend", "monthly", "limit", "status"])).default(["daily", "monthly", "limit"]),
+    providers: z
+      .array(z.enum(["claude", "codex", "openrouter"]))
+      .default(["claude", "codex", "openrouter"]),
+    openRouterValues: z
+      .array(z.enum(["daily", "weekly", "monthSpend", "monthly", "limit", "status"]))
+      .default(["daily", "monthly", "limit"]),
     showPercent: z.boolean().default(true),
   }),
 });

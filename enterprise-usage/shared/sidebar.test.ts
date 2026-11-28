@@ -3,17 +3,34 @@ import { sidebarPreferences } from "./sidebar";
 
 describe("sidebar preferences", () => {
   it("retains hidden bars and values when saved settings are loaded", () => {
-    expect(sidebarPreferences.schema.parse({
-      orientation: "vertical", providers: [], openRouterValues: [], showPercent: false,
-    })).toEqual({ orientation: "vertical", meterHeight: 56, providers: [], openRouterValues: [], showPercent: false });
+    expect(
+      sidebarPreferences.schema.parse({
+        orientation: "vertical",
+        providers: [],
+        openRouterValues: [],
+        showPercent: false,
+      }),
+    ).toEqual({
+      orientation: "vertical",
+      meterHeight: 56,
+      providers: [],
+      openRouterValues: [],
+      showPercent: false,
+    });
   });
 
   it("retains a selected provider and its selected spend periods", () => {
-    expect(sidebarPreferences.schema.parse({
-      providers: ["openrouter"], openRouterValues: ["weekly", "monthSpend", "status"],
-    })).toEqual({
-      orientation: "horizontal", meterHeight: 56, providers: ["openrouter"],
-      openRouterValues: ["weekly", "monthSpend", "status"], showPercent: true,
+    expect(
+      sidebarPreferences.schema.parse({
+        providers: ["openrouter"],
+        openRouterValues: ["weekly", "monthSpend", "status"],
+      }),
+    ).toEqual({
+      orientation: "horizontal",
+      meterHeight: 56,
+      providers: ["openrouter"],
+      openRouterValues: ["weekly", "monthSpend", "status"],
+      showPercent: true,
     });
   });
 

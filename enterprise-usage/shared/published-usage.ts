@@ -1,5 +1,5 @@
-import { openRouterStateSchema, type OpenRouterState } from "./openrouter";
-import { accountSchema, type Account } from "./usage";
+import { type OpenRouterState, openRouterStateSchema } from "./openrouter";
+import { type Account, accountSchema } from "./usage";
 
 export const usageSourceIds = {
   claude: "enterprise-usage-claude",
@@ -53,7 +53,8 @@ function metadata(provider: PublishedProvider) {
   for (const detail of provider.details ?? []) {
     if (!detail.id.startsWith(publishedUsageDetailPrefix)) continue;
     const key = detail.id.slice(publishedUsageDetailPrefix.length);
-    if (values.has(key) || typeof detail.value !== "string") throw new Error("Invalid usage metadata");
+    if (values.has(key) || typeof detail.value !== "string")
+      throw new Error("Invalid usage metadata");
     values.set(key, detail.value);
   }
   const required = (key: string) => {
@@ -105,13 +106,15 @@ function decodeAccount(provider: PublishedProvider): Account {
 
 function decodeOpenRouter(provider: PublishedProvider): OpenRouterState {
   const fields = metadata(provider);
-  if (fields.required("account-id") !== openRouterAccountId) throw new Error("Invalid OpenRouter account");
+  if (fields.required("account-id") !== openRouterAccountId)
+    throw new Error("Invalid OpenRouter account");
   let reading = null;
   if (fields.boolean("has-reading")) {
     const balance = (id: string) => {
       const matches = (provider.balances ?? []).filter((entry) => entry.id === id);
-      if (matches.length !== 1 || matches[0]!.unit !== "usd") throw new Error("Invalid spend balance");
-      return matches[0]!;
+      const [match] = matches;
+      if (matches.length !== 1 || match?.unit !== "usd") throw new Error("Invalid spend balance");
+      return match;
     };
     reading = {
       today: balance("today").used,
@@ -131,9 +134,12 @@ export function decodePublishedUsage(providers: PublishedProvider[]): HostUsage 
   for (const provider of providers) {
     if (provider.status !== "available") continue;
     try {
-      if (provider.providerId === usageSourceIds.claude) result.claude.push(decodeAccount(provider));
-      else if (provider.providerId === usageSourceIds.codex) result.codex.push(decodeAccount(provider));
-      else if (provider.providerId === usageSourceIds.openrouter) result.openrouter = decodeOpenRouter(provider);
+      if (provider.providerId === usageSourceIds.claude)
+        result.claude.push(decodeAccount(provider));
+      else if (provider.providerId === usageSourceIds.codex)
+        result.codex.push(decodeAccount(provider));
+      else if (provider.providerId === usageSourceIds.openrouter)
+        result.openrouter = decodeOpenRouter(provider);
     } catch {
       // A malformed or newer publication must not turn into a plausible zero reading.
     }

@@ -43,12 +43,11 @@ function monthlyLimit(data: Record<string, unknown>): {
   let leastRemaining = Infinity;
   for (const value of budgets) {
     const budget = object(value);
-    if (!budget || budget.reset_interval !== "monthly") continue;
+    if (budget?.reset_interval !== "monthly") continue;
     const amount = spend(budget.limit_usd);
     if (amount === null) continue;
     const used = spend(budget.spend_usd);
-    const remaining = finite(budget.remaining_usd) ??
-      (used === null ? Infinity : amount - used);
+    const remaining = finite(budget.remaining_usd) ?? (used === null ? Infinity : amount - used);
     if (selected === null || remaining < leastRemaining) {
       selected = budget;
       limit = amount;
@@ -134,8 +133,7 @@ export function createOpenRouterUsageReader(): OpenRouterUsageReader {
       }
       if (!apiKey) return { status: "not-configured", reading: null };
       if (pending) return pending;
-      if (!refresh && cached && Date.now() - cached.completedAt < 60_000)
-        return cached.state;
+      if (!refresh && cached && Date.now() - cached.completedAt < 60_000) return cached.state;
       const task = fetchUsage(apiKey);
       pending = task;
       try {

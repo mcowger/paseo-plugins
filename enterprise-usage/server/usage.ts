@@ -1,5 +1,5 @@
-import { readClaudeCodeCredentials } from "./claude-code-credentials";
 import type { Account, Balance, Window } from "../shared/usage";
+import { readClaudeCodeCredentials } from "./claude-code-credentials";
 import { ompToken } from "./omp-token";
 
 const endpoint = "https://api.anthropic.com/api/oauth/usage";
@@ -34,7 +34,9 @@ function date(value: unknown): string | null {
   const d = new Date(value);
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 }
-async function discoverCredentials(hasPreviousReading: (id: string) => boolean): Promise<Credentials[]> {
+async function discoverCredentials(
+  hasPreviousReading: (id: string) => boolean,
+): Promise<Credentials[]> {
   const found: Credentials[] = [];
   try {
     found.push({
@@ -230,7 +232,9 @@ export function createUsageReader() {
   return {
     async read(refresh: boolean): Promise<{ accounts: Account[] }> {
       if (disposed) throw new Error("Usage plugin stopped.");
-      const credentials = await discoverCredentials((id) => Boolean(cache.get(id)?.account.updatedAt));
+      const credentials = await discoverCredentials((id) =>
+        Boolean(cache.get(id)?.account.updatedAt),
+      );
       if (disposed) throw new Error("Usage plugin stopped.");
       const present = new Set(credentials.map(({ id }) => id));
       for (const key of cache.keys()) if (!present.has(key)) cache.delete(key);

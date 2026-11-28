@@ -22,22 +22,40 @@ describe("OpenRouter spend bar scale", () => {
 
 describe("OpenRouter compact sidebar summary", () => {
   const reading: OpenRouterReading = {
-    today: 0.0185, week: 900, month: 3_300, monthlyLimit: 10_000,
-    limitLabel: "Monthly API-key limit", updatedAt: "2026-11-28T01:00:00.000Z", stale: false,
+    today: 0.0185,
+    week: 900,
+    month: 3_300,
+    monthlyLimit: 10_000,
+    limitLabel: "Monthly API-key limit",
+    updatedAt: "2026-11-28T01:00:00.000Z",
+    stale: false,
   };
 
   it("shows daily dollars but fills the bar from monthly spend and actual quota", () => {
-    expect(openRouterSummary(reading)).toEqual({ fill: 33, daily: "$0.0185", monthly: "33%", limit: "$10K" });
+    expect(openRouterSummary(reading)).toEqual({
+      fill: 33,
+      daily: "$0.0185",
+      monthly: "33%",
+      limit: "$10K",
+    });
   });
 
   it("uses the reported quota, not an assumed ten thousand dollars", () => {
-    expect(openRouterSummary({ ...reading, monthlyLimit: 5_000 }))
-      .toEqual({ fill: 66, daily: "$0.0185", monthly: "66%", limit: "$5K" });
+    expect(openRouterSummary({ ...reading, monthlyLimit: 5_000 })).toEqual({
+      fill: 66,
+      daily: "$0.0185",
+      monthly: "66%",
+      limit: "$5K",
+    });
   });
 
   it("reports overspend honestly while capping only the bar fill", () => {
-    expect(openRouterSummary({ ...reading, month: 12_000 }))
-      .toEqual({ fill: 100, daily: "$0.0185", monthly: "120%", limit: "$10K" });
+    expect(openRouterSummary({ ...reading, month: 12_000 })).toEqual({
+      fill: 100,
+      daily: "$0.0185",
+      monthly: "120%",
+      limit: "$10K",
+    });
   });
 
   it("keeps large limits compact without native compact-notation support", () => {
@@ -47,20 +65,45 @@ describe("OpenRouter compact sidebar summary", () => {
   });
 
   it("keeps missing spend and quota distinct from real zero", () => {
-    expect(openRouterSummary(undefined)).toEqual({ fill: null, daily: "Not reported", monthly: "—", limit: "—" });
-    expect(openRouterSummary({ ...reading, monthlyLimit: null }))
-      .toEqual({ fill: null, daily: "$0.0185", monthly: "—", limit: "—" });
-    expect(openRouterSummary({ ...reading, month: null }))
-      .toEqual({ fill: null, daily: "$0.0185", monthly: "—", limit: "$10K" });
-    expect(openRouterSummary({ ...reading, today: 0, month: 0 }))
-      .toEqual({ fill: 0, daily: "$0.00", monthly: "0%", limit: "$10K" });
-    expect(openRouterSummary({ ...reading, monthlyLimit: 0 }))
-      .toEqual({ fill: null, daily: "$0.0185", monthly: "—", limit: "$0" });
+    expect(openRouterSummary(undefined)).toEqual({
+      fill: null,
+      daily: "Not reported",
+      monthly: "—",
+      limit: "—",
+    });
+    expect(openRouterSummary({ ...reading, monthlyLimit: null })).toEqual({
+      fill: null,
+      daily: "$0.0185",
+      monthly: "—",
+      limit: "—",
+    });
+    expect(openRouterSummary({ ...reading, month: null })).toEqual({
+      fill: null,
+      daily: "$0.0185",
+      monthly: "—",
+      limit: "$10K",
+    });
+    expect(openRouterSummary({ ...reading, today: 0, month: 0 })).toEqual({
+      fill: 0,
+      daily: "$0.00",
+      monthly: "0%",
+      limit: "$10K",
+    });
+    expect(openRouterSummary({ ...reading, monthlyLimit: 0 })).toEqual({
+      fill: null,
+      daily: "$0.0185",
+      monthly: "—",
+      limit: "$0",
+    });
   });
 
   it("does not round small positive usage down to zero", () => {
-    expect(openRouterSummary({ ...reading, month: 0.0185 }))
-      .toEqual({ fill: expect.closeTo(0.000185, 10), daily: "$0.0185", monthly: "<0.01%", limit: "$10K" });
+    expect(openRouterSummary({ ...reading, month: 0.0185 })).toEqual({
+      fill: expect.closeTo(0.000185, 10),
+      daily: "$0.0185",
+      monthly: "<0.01%",
+      limit: "$10K",
+    });
   });
 });
 
@@ -69,12 +112,18 @@ describe("OpenRouter transport failure", () => {
     const previous: OpenRouterState = {
       status: "available",
       reading: {
-        today: 200, week: 1_000, month: 3_000, monthlyLimit: 10_000,
-        limitLabel: "Monthly API-key limit", updatedAt: "2026-11-28T01:00:00.000Z", stale: false,
+        today: 200,
+        week: 1_000,
+        month: 3_000,
+        monthlyLimit: 10_000,
+        limitLabel: "Monthly API-key limit",
+        updatedAt: "2026-11-28T01:00:00.000Z",
+        stale: false,
       },
     };
     expect(staleOpenRouter(previous)).toEqual({
-      status: "stale", reading: { ...previous.reading, stale: true },
+      status: "stale",
+      reading: { ...previous.reading, stale: true },
     });
     expect(previous.reading?.stale).toBe(false);
   });

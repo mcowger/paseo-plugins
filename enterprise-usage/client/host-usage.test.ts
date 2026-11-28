@@ -17,7 +17,7 @@ function client() {
   return result;
 }
 afterEach(() => {
-  clients.forEach((value) => value.clear());
+  for (const value of clients) value.clear();
   clients.length = 0;
   vi.resetAllMocks();
 });
@@ -46,7 +46,11 @@ describe("published host usage routing", () => {
     await cache.fetchQuery(publishedUsageOptions("remote-a"));
     await cache.fetchQuery(publishedUsageOptions("remote-b"));
     await cache.fetchQuery({ ...publishedUsageOptions("remote-a"), staleTime: 0 });
-    expect(getClient.mock.calls.map(([host]) => host)).toEqual(["remote-a", "remote-b", "remote-a"]);
+    expect(getClient.mock.calls.map(([host]) => host)).toEqual([
+      "remote-a",
+      "remote-b",
+      "remote-a",
+    ]);
     expect(listUsage).toHaveBeenCalledTimes(3);
   });
 
@@ -64,8 +68,15 @@ describe("published host usage routing", () => {
 
 describe("per-host account presentation", () => {
   const accounts: Account[] = ["first", "second"].map((id) => ({
-    id, label: id, plan: null, status: "available", message: null,
-    balances: [], windows: [], updatedAt: null, stale: false,
+    id,
+    label: id,
+    plan: null,
+    status: "available",
+    message: null,
+    balances: [],
+    windows: [],
+    updatedAt: null,
+    stale: false,
   }));
 
   it("defaults to all accounts and distinguishes empty selection", () => {
