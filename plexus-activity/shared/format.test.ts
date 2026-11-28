@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   computeEndToEndTps,
   computeLiveDurationMs,
+  formatCompactReasoningEffort,
   formatCost,
   formatCount,
-  formatEstimatedTps,
+  formatDayStamp,
   formatMs,
   formatReasoningEffort,
+  formatRowThroughput,
   formatServiceTier,
   formatTokens,
   formatTps,
@@ -104,11 +106,13 @@ describe("formatTps", () => {
   });
 });
 
-describe("formatEstimatedTps", () => {
-  it("always marks an estimate", () => {
-    expect(formatEstimatedTps(12.34)).toBe("~12.3 t/s");
-    expect(formatEstimatedTps(0)).toBeNull();
-    expect(formatEstimatedTps(null)).toBeNull();
+describe("formatDayStamp", () => {
+  it("formats the local calendar day", () => {
+    expect(formatDayStamp(new Date(2026, 10, 28, 17, 56).toISOString())).toBe("2026-11-28");
+  });
+  it("returns a dash for missing or invalid dates", () => {
+    expect(formatDayStamp(null)).toBe("-");
+    expect(formatDayStamp("not a date")).toBe("-");
   });
 });
 
@@ -153,5 +157,94 @@ describe("computeLiveDurationMs", () => {
     expect(computeLiveDurationMs(1000, 3500)).toBe(2500);
     expect(computeLiveDurationMs(5000, 3500)).toBe(0);
     expect(computeLiveDurationMs(null, 3500)).toBeNull();
+  });
+});
+
+describe("formatCompactReasoningEffort", () => {
+  it("abbreviates the long effort names like Plexus", () => {
+    expect(formatCompactReasoningEffort("medium")).toBe("Med");
+    expect(formatCompactReasoningEffort("minimal")).toBe("Min");
+    expect(formatCompactReasoningEffort("xhigh")).toBe("X-Hi");
+    expect(formatCompactReasoningEffort("MEDIUM")).toBe("Med");
+  });
+
+  it("keeps the full capitalized label for other efforts", () => {
+    expect(formatCompactReasoningEffort("high")).toBe("High");
+    expect(formatCompactReasoningEffort("low")).toBe("Low");
+  });
+
+  it("returns null when no effort is stored", () => {
+    expect(formatCompactReasoningEffort(null)).toBeNull();
+    expect(formatCompactReasoningEffort("")).toBeNull();
+  });
+});
+
+describe("formatRowThroughput", () => {
+  const complete = { status: "success", liveTokensPerSec: null } as const;
+
+  it("shows the live estimate with a tilde while the request is pending", () => {
+    expect(
+      formatRowThroughput({
+        status: "pending",
+        tokensOutput: 500,
+        tokensReasoning: null,
+        durationMs: null,
+        liveTokensPerSec: 96,
+      }),
+    ).toBe("~96.0 tok/s");
+  });
+
+  it("shows nothing while pending without a live estimate", () => {
+    expect(
+      formatRowThroughput({
+        status: "pending",
+        tokensOutput: 500,
+        tokensReasoning: null,
+        durationMs: null,
+        liveTokensPerSec: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("divides output plus reasoning tokens by the duration once complete", () => {
+    expect(
+      formatRowThroughput({
+        ...complete,
+        tokensOutput: 240,
+        tokensReasoning: 60,
+        durationMs: 2000,
+      }),
+    ).toBe("150.0 tok/s");
+  });
+
+  it("ignores the live estimate once the request is complete", () => {
+    expect(
+      formatRowThroughput({
+        ...complete,
+        tokensOutput: 100,
+        tokensReasoning: null,
+        durationMs: 1000,
+        liveTokensPerSec: 42,
+      }),
+    ).toBe("100.0 tok/s");
+  });
+
+  it("shows nothing when a complete request has no tokens or no duration", () => {
+    expect(
+      formatRowThroughput({
+        ...complete,
+        tokensOutput: 0,
+        tokensReasoning: 0,
+        durationMs: 1000,
+      }),
+    ).toBeNull();
+    expect(
+      formatRowThroughput({
+        ...complete,
+        tokensOutput: 10,
+        tokensReasoning: null,
+        durationMs: null,
+      }),
+    ).toBeNull();
   });
 });

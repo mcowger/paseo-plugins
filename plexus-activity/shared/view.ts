@@ -3,9 +3,9 @@ import { z } from "zod";
 /**
  * Serializable view model shared by the server handlers and the panel.
  *
- * A row carries only what the card renders plus the minimum needed for correct live behaviour:
- * `startTime` for the in-flight duration ticker and `status` for deciding whether a request is still
- * running. `apiKey` and `date` stay on the server; scoping and ordering happen there.
+ * A row carries the fields Plexus's logs table renders, plus what live behaviour needs: `startTime` for
+ * the in-flight ticker and `status` for deciding whether a request is still running. Scoping by exact
+ * `apiKey` happens on the server; the panel only displays the key name.
  */
 
 export const connectionStateSchema = z.enum([
@@ -34,23 +34,42 @@ export type TokenBuckets = z.infer<typeof tokenBucketsSchema>;
 export const usageRowSchema = z.object({
   requestId: z.string().min(1),
   startTime: z.number(),
-  /** Plexus `responseStatus`. Never rendered; drives the in-flight ticker. */
+  /** Plexus `date` (ISO). The panel renders its time and date. */
+  date: z.string().nullable(),
+  /** Plexus `responseStatus` (`success`, `pending`, `error`, ...). Drives the status icon and the ticker. */
   status: z.string().nullable(),
+  /** API key name the request was attributed to. */
+  apiKey: z.string().nullable(),
   incomingApiType: z.string().nullable(),
   outgoingApiType: z.string().nullable(),
   isStreamed: z.boolean(),
   isRaw: z.boolean(),
   isPassthrough: z.boolean(),
   isVisionFallthrough: z.boolean(),
+  /** Plexus `incomingModelAlias`: the name the client asked for. */
+  incomingModelAlias: z.string().nullable(),
+  /** Plexus `provider` (the route's provider). */
+  provider: z.string().nullable(),
+  /** Route model: `finalAttemptModel`, falling back to `selectedModelName`. Shown as `provider:model`. */
   modelSlug: z.string().nullable(),
   reasoningEffort: z.string().nullable(),
   serviceTier: z.string().nullable(),
   requestedServiceTier: z.string().nullable(),
+  /** Request metadata: number of chat messages sent upstream. */
+  messageCount: z.number().nullable(),
+  /** Request metadata: number of tool definitions sent. */
+  toolsDefined: z.number().nullable(),
+  /** Response metadata: number of tool calls the model made. */
+  toolCallsCount: z.number().nullable(),
+  /** Plexus `finishReason` (`stop`, `tool_calls`, `length`, ...). */
+  finishReason: z.string().nullable(),
   tokens: tokenBucketsSchema,
   costTotal: z.number().nullable(),
   durationMs: z.number().nullable(),
   ttftMs: z.number().nullable(),
   tokensPerSec: z.number().nullable(),
+  /** Plexus `attemptCount`: upstream attempts made for the request, including failovers. */
+  attemptCount: z.number().nullable(),
   /** Estimated live throughput from a `progress` event; null once the request completes. */
   liveTokensPerSec: z.number().nullable(),
   /** Server sequence number of the last mutation; merges duplicate or out-of-order updates per row. */

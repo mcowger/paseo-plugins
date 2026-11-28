@@ -81,6 +81,8 @@ export function toRecordPatch(raw: unknown): RecordPatch | null {
     ["reasoningEffort", "reasoningEffort"],
     ["serviceTier", "serviceTier"],
     ["requestedServiceTier", "requestedServiceTier"],
+    ["provider", "provider"],
+    ["finishReason", "finishReason"],
   ] as const;
   for (const [wire, field] of textFields) {
     if (wire in raw && raw[wire] !== undefined) {
@@ -98,6 +100,10 @@ export function toRecordPatch(raw: unknown): RecordPatch | null {
     ["durationMs", "durationMs"],
     ["ttftMs", "ttftMs"],
     ["tokensPerSec", "tokensPerSec"],
+    ["attemptCount", "attemptCount"],
+    ["messageCount", "messageCount"],
+    ["toolsDefined", "toolsDefined"],
+    ["toolCallsCount", "toolCallsCount"],
   ] as const;
   for (const [wire, field] of numberFields) {
     if (wire in raw && raw[wire] !== undefined) {

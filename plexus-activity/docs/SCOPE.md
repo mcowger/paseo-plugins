@@ -157,17 +157,15 @@ and `hasError` (both are query-time `EXISTS` subqueries and are absent from SSE 
 | 4.1 | **Always stacked cards**, one presentation at every width. No grid, no horizontal scroll. | user |
 | 4.2 | **Key scope = in-panel dropdown (All keys + key names) plus a persisted settings default.** | user |
 | 4.3 | **No row detail view.** Only the values Plexus renders in its cells; tooltip-only data stays unrendered. | user |
-| 4.4 | **`status`, `date`, `apiKey` are carried for correctness but never rendered on a card.** Status drives in-flight treatment and error handling; date drives ordering; apiKey drives the scope filter. | user |
+| 4.4 | **`status`, `date`, `apiKey`, and the META fields are rendered.** Reverses the earlier "never rendered" decision. Status drives the status icon and in-flight treatment; date drives ordering and the time cell; apiKey drives the scope filter and the key cell. | user |
 | 4.5 | Panel registered for **both** hosts (`locations: ["workspace", "explorer"]`), **plus** a surface and sidebar item. The original explorer-only registration was unreachable on compact layouts: the compact tab switcher offers only new agent and new terminal, the compact Explorer overlay has no panel launcher, and a plugin `openPanel(..., { location: "explorer" })` does not reveal the overlay. The sidebar row is the one host-wide entry that exists on every layout. Data stays host-global. | user request + mobile findings |
 | 4.6 | Admin key + base URL stored in one plugin settings document; no env-var override. | user + SDK constraint |
 
-### 4.4 — visible consequence to accept
+### 4.4 — rendered on every row
 
-With no status badge, an `error` request renders as a card with `-` tokens, `-` cost and a short
-duration, indistinguishable from a request that has not yet reported usage. In-flight requests are
-identifiable because their `Dur` ticks and their perf line shows an estimated `~N t/s` (§7.3).
-If that proves confusing in use, the minimal fix is a single `statusDanger`-tinted cost value for
-non-`success` rows — **not implemented unless requested.**
+Status, date and key appear on every row. An in-flight row is identifiable by its ticking `Dur`, its
+`~N t/s` estimate and its warning left edge. An `error` row shows the error icon, so it no longer reads
+as an unreported request.
 
 ---
 
@@ -186,7 +184,7 @@ non-`success` rows — **not implemented unless requested.**
 ```
 
 - One SSE connection per plugin subprocess, independent of panel mount/unmount.
-- The server keeps ≤ 250 records; the panel renders what the snapshot returns.
+- The server keeps ≤ 250 records; the panel keeps and renders the newest 100 (`MAX_CLIENT_ROWS`).
 - Updates reach the panel by server push (`plexus.activity.stream`, debounced 100 ms per subscriber). The panel
   re-reads the snapshot every 60 s as a backstop. In-flight durations tick locally at 2.5 Hz, so the feed still looks continuous.
 
@@ -206,18 +204,19 @@ Plexus desktop column order is `Status | Date | Key | API | Model | Tokens | Cos
 
 | Plexus cell | Field(s) | Card rendering |
 |---|---|---|
-| API | `incomingApiType` → `outgoingApiType`, `isStreamed`, `isRaw`, `isPassthrough`, `isVisionFallthrough` | Line 1: `chat→messages · stream · raw · vision` (flags only when true) |
-| Model (line 2) | `finalAttemptModel ?? selectedModelName` | Line 2: `gpt-5.4` |
-| Model (line 3) | `reasoningEffort` | Line 2: `· high` (capitalized) |
-| Model (line 3) | `serviceTier` / `requestedServiceTier` | Line 2: `· priority`, `· flex→priority` when requested ≠ reported |
-| Tokens | `tokensInput`, `tokensCached`, `tokensCacheWrite`, `tokensOutput`, `tokensReasoning`, `tokensEstimated` | Line 3: `↑1.2k (c0/w0) ↓340 (r0)` + `*` when estimated |
-| Cost | `costTotal` | Line 3: `$0.004200` |
-| Perf | `durationMs`, `ttftMs`, `tokensPerSec`, derived E2E | Line 4: `2.3s · TTFT 410ms · 148 t/s · E2E 152 t/s` |
-| Status / Date / Key | — | **not rendered** (decision 4.4) |
-| Meta | — | **excluded** (user) |
-| Model (line 1) | `incomingModelAlias` | **excluded** — user asked for the slug only; add as a prefix if wanted later |
-| Model (line 2) | `provider` prefix / `upstreamModel` rewrite | **excluded** — "no underlying provider needed" |
-| Model (line 4) | `visionFallthroughModel` | **excluded** (redundant with the `vision` flag) |
+| Status | `responseStatus` | icon: success CircleCheck, pending Loader, error CircleX, other CircleAlert |
+| Date | `date` | local clock `h:mm:ss AM` over `Mon D` |
+| Key | `apiKey` | key name; right-aligned and truncated in the compact card |
+| API | `incomingApiType` → `outgoingApiType`, `isStreamed` (Zap), `isPassthrough` (MoveHorizontal), `isRaw`, `isVisionFallthrough` (Eye) | lucide stand-ins for provider logos (messages Asterisk, chat/completions Aperture, responses Orbit, gemini/vertex Sparkles, ollama Box, antigravity Rocket, unknown CircleQuestionMark) with flags shown when true |
+| Model (line 1) | `incomingModelAlias` | bold alias |
+| Model (line 2) | `reasoningEffort` (BrainCog), `serviceTier` / `requestedServiceTier` | effort chip; tier text |
+| Model (line 3) | `provider`:`modelSlug` (`finalAttemptModel ?? selectedModelName`) | muted routed model |
+| Tokens | `tokensInput`, `tokensCached`, `tokensCacheWrite`, `tokensOutput`, `tokensReasoning`, `tokensEstimated` | ↑ input; cache read/write (warning) and ↓ output; reasoning (accent); `*` when estimated |
+| Cost | `costTotal` | `$0.004200` |
+| Perf | `durationMs`, `ttftMs`, `tokensPerSec`, derived E2E | Dur, TTFT, t/s, E2E stacked |
+| Meta | `messageCount` (MessagesSquare), `toolCallsCount` (PlugZap), `toolsDefined` (Wrench), `finishReason` | counts when non-zero; finish icon and text: end_turn CirclePause, stop Octagon, tool_calls/tool_use Hammer, length/max_tokens RulerDimensionLine, other ChevronDown |
+| Provider logos | — | **lucide stand-ins** (inline-SVG icons do not render in the native app) |
+| Model (line 4) | `visionFallthroughModel` | **excluded** (redundant with the vision flag) |
 
 The mapping, merge and formatting live in `shared/` and are unit-tested; components only render.
 
@@ -432,18 +431,19 @@ is `{ id, title, icon, keywords? }` and the workspace form calls `onSelect(conte
 
 ### 11.3 Card
 
-Four text lines, all values from §6; `props: { row, now, offset, theme, compact }`:
+Two layouts, chosen from the measured list width (`isWideLayout` in `client/styles.ts`). The wide layout
+(row width ≥ 720 pt) is a logs table with a column header row, in Plexus's column order
+`Status | Date | Key | API | Model | Tokens | Cost | Perf | Meta`. Narrower lists get a compact card: line 1
+status, time, date and key; then the model alias with its effort chip and service tier; the muted
+`provider:model`; the API line with flags; tokens and cost; perf; meta. Both layouts render the same cells.
 
-```
-chat→messages · stream · raw
-gpt-5.4 · High · priority
-↑1.2k (c0/w0) ↓340 (r0) · $0.004200
-2.3s · TTFT 410ms · 148 t/s · E2E 152 t/s
-```
-
-- Abbreviations (`c`, `w`, `r`, `t/s`) stay fixed at every width; wide docks simply get more whitespace.
-  Values wrap rather than clip when a long slug pushes the line.
-- In-flight rows: perf line shows ticking `Dur` + `~N t/s` in `foregroundMuted`; no status badge (4.4).
+- Icons are lucide names through `Icon`; inline-SVG icons do not render in the native app, so API shows
+  lucide stand-ins for the provider logos with an arrow icon between them.
+- Colour roles (documented in `client/styles.ts`): success → `statusSuccess`; in-flight, cache read/write,
+  `length` finish, vision fallthrough → `statusWarning`; error, `stop` finish → `statusDanger`; reasoning
+  effort/tokens and message/tool-call counts → `accent`; everything else → `foregroundMuted`.
+- In-flight rows: `Dur` ticks, the perf line shows `~N t/s`, and the row has a `statusWarning` left edge.
+- Counts are shown only when non-zero; cache and reasoning tokens likewise.
 
 ### 11.4 Connection pill
 
@@ -581,7 +581,5 @@ Not yet verified — needs a real Plexus and a device:
 
 ## 16. Open items (decide later, not blockers)
 
-- Whether to render `incomingModelAlias` as a prefix (Plexus's Model line 1).
-- Whether error rows need a `statusDanger` cost tint, given decision 4.4 hides status.
 - Whether to keep finished rows forever in the view or expire them after N minutes of idleness.
 - Whether a per-workspace default scope is meaningful (currently one host-scoped setting).

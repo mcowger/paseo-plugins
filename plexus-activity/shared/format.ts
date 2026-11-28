@@ -85,15 +85,24 @@ export function formatTps(tps: number | null | undefined): string {
   return tps.toFixed(1);
 }
 
-/** Live in-flight estimate; always prefixed `~` because it is derived from stream byte volume. */
-export function formatEstimatedTps(tps: number | null | undefined): string | null {
-  if (tps === null || tps === undefined || !Number.isFinite(tps) || tps <= 0) return null;
-  return `~${tps.toFixed(1)} t/s`;
-}
+/** Plexus's short labels for the long effort names, keyed by lowercase label. */
+const COMPACT_EFFORTS: Readonly<Record<string, string>> = {
+  minimal: "Min",
+  medium: "Med",
+  xhigh: "X-Hi",
+};
 
 export function formatReasoningEffort(effort: string | null | undefined): string | null {
   if (!effort) return null;
   return effort.charAt(0).toUpperCase() + effort.slice(1);
+}
+
+/** Chip label for a reasoning effort: Plexus's short form for `Medium`, `Minimal` and `XHigh`, else the full label. */
+export function formatCompactReasoningEffort(effort: string | null | undefined): string | null {
+  const label = formatReasoningEffort(effort);
+  if (label === null) return null;
+  const key = label.toLowerCase();
+  return Object.hasOwn(COMPACT_EFFORTS, key) ? (COMPACT_EFFORTS[key] ?? label) : label;
 }
 
 const TIER_LABELS: Readonly<Record<string, string>> = {
@@ -142,6 +151,25 @@ export function computeEndToEndTps(
 }
 
 /**
+ * Throughput shown on a mobile row, as Plexus's MobileLogRow does it. In flight it is the live
+ * estimate, prefixed `~`. Once complete it is output plus reasoning tokens over the recorded duration.
+ */
+export function formatRowThroughput(input: {
+  readonly status: string | null | undefined;
+  readonly tokensOutput: number | null | undefined;
+  readonly tokensReasoning: number | null | undefined;
+  readonly durationMs: number | null | undefined;
+  readonly liveTokensPerSec: number | null | undefined;
+}): string | null {
+  if (isPendingStatus(input.status)) {
+    const live = formatTps(input.liveTokensPerSec);
+    return live === "-" ? null : `~${live} tok/s`;
+  }
+  const tps = computeEndToEndTps(input.tokensOutput, input.tokensReasoning, input.durationMs);
+  return tps === null ? null : `${formatTps(tps)} tok/s`;
+}
+
+/**
  * Live duration for a request that has not reported one yet. `nowMs` is already corrected for
  * client/server clock skew by the caller.
  */
@@ -151,4 +179,28 @@ export function computeLiveDurationMs(
 ): number | null {
   if (startTime === null || startTime === undefined || !Number.isFinite(startTime)) return null;
   return Math.max(0, nowMs - startTime);
+}
+
+function parseDate(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Local time as `h:mm:ss AM`, matching Plexus's logs table. `-` when the date is missing or invalid. */
+export function formatClockTime(iso: string | null | undefined): string {
+  const date = parseDate(iso);
+  if (date === null) return "-";
+  const hours = date.getHours() % 12 === 0 ? 12 : date.getHours() % 12;
+  const meridiem = date.getHours() < 12 ? "AM" : "PM";
+  return `${hours}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")} ${meridiem}`;
+}
+
+/** Local calendar day as `YYYY-MM-DD`, matching Plexus's logs table. `-` when the date is missing or invalid. */
+export function formatDayStamp(iso: string | null | undefined): string {
+  const date = parseDate(iso);
+  if (date === null) return "-";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }

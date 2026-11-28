@@ -143,15 +143,25 @@ describe("toUsageRow", () => {
     expect(toUsageRow(record, 1, null).modelSlug).toBe("claude-sonnet-4");
   });
 
-  it("carries the live estimate but never a key name", () => {
+  it("carries the live estimate and the logs-table fields", () => {
     const record = mergeRecord(createEmptyRecord("req-1", 1), {
       requestId: "req-1",
       apiKey: "team-a",
       responseStatus: "pending",
+      provider: "anthropic",
+      messageCount: 4,
+      toolCallsCount: 2,
+      toolsDefined: 3,
+      finishReason: "tool_use",
     });
     const row = toUsageRow(record, 2, 42.5);
     expect(row.liveTokensPerSec).toBe(42.5);
-    expect(Object.keys(row)).not.toContain("apiKey");
+    expect(row.apiKey).toBe("team-a");
+    expect(row.provider).toBe("anthropic");
+    expect(row.messageCount).toBe(4);
+    expect(row.toolCallsCount).toBe(2);
+    expect(row.toolsDefined).toBe(3);
+    expect(row.finishReason).toBe("tool_use");
   });
 });
 
