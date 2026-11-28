@@ -48,6 +48,7 @@ export const useRevealedText = (text) => text;
 export const copyText = async () => {};
 export const useToast = () => ({ error() {} });
 export const useAgent = () => undefined;
+export const useComposers = () => [];
 export const usePaseo = () => ({ agents: { ref: () => ({}) } });
 export const useRpc = () => async () => ({});
 export const useSettings = () => globalThis.__vividSettings ?? ({ status: "loading" });
@@ -179,6 +180,28 @@ describe("rows on the phone apps: long text shrinks instead of running off the r
     expect(text).toContain("node cli.mjs --home /tmp");
     expect(text).toContain('"ok": true');
     expect(text).toContain('"error": null');
+  });
+
+  it("replaces the row header's context text with OMP intent and honors the setting", () => {
+    const fullTheme = { colors: { ...theme.colors, accentForeground: "#ffffff", statusSuccess: "#3fb950", statusWarning: "#d29922", statusDanger: "#f85149" } };
+    const settings = (showIntent: boolean) => ({ status: "ready", values: { expansion: { shell: "never", unknown: "never" }, showIntent, density: "compact" }, revision: 1 });
+    const withSettings = (value: unknown, draw: () => Host[]) => {
+      (globalThis as { __vividSettings?: unknown }).__vividSettings = value;
+      try { return draw(); } finally { (globalThis as { __vividSettings?: unknown }).__vividSettings = undefined; }
+    };
+    const call = (name: string, detail: unknown, metadata?: Record<string, unknown>) => ui.createToolCallData({ type: "tool_call", callId: `${name}-1`, name, status: "completed", error: null, detail, ...(metadata ? { metadata } : {}) });
+    const draw = (data: unknown, showIntent = true) => withSettings(settings(showIntent), () => render({ type: ui.ColorfulToolCall, props: { agentId: "agent", item: { kind: "colorful-tool-call", data }, theme: fullTheme, timestamp: new Date(0), layout: { compact: false, platform: "web" } } }));
+    const rowText = (nodes: Host[]) => nodes.map(textOf).join(" ");
+    const shell = rowText(draw(call("bash", { type: "shell", command: "npm test", output: "ok", exitCode: 0 }, { intent: "  Run the unit tests  " })));
+    expect(shell).toContain("Run the unit tests");
+    expect(shell).not.toContain("npm test");
+    const empty = draw(call("unknown", { type: "unknown", output: "" }, { intent: "Explain this call" }));
+    expect(rowText(empty)).toContain("Explain this call");
+    const off = rowText(draw(call("bash", { type: "shell", command: "npm test", output: "ok" }, { intent: "Hidden" }), false));
+    expect(off).not.toContain("Hidden");
+    expect(off).toContain("npm test");
+    expect(ui.createToolCallData({ type: "tool_call", callId: "bad", name: "bash", status: "completed", error: null, detail: { type: "shell", command: "npm test" }, metadata: { intent: 7 } }).intent).toBeUndefined();
+    expect(ui.createToolCallData({ type: "tool_call", callId: "blank", name: "bash", status: "completed", error: null, detail: { type: "shell", command: "npm test" }, metadata: { intent: "   " } }).intent).toBeUndefined();
   });
 
   it("renders subagent activity with inline markdown", () => {

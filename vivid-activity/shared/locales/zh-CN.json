@@ -23,7 +23,8 @@
     "paseo": "Paseo",
     "skill": "技能",
     "other": "其他",
-    "browser": "浏览器"
+    "browser": "浏览器",
+    "code": "代码"
   },
   "modelRowStatus": {
     "running": "运行中",
@@ -49,7 +50,8 @@
     "paseo": "Paseo",
     "skill": "技能",
     "other": "其他",
-    "browser": "浏览器"
+    "browser": "浏览器",
+    "code": "代码"
   },
   "modelPaseo": {
     "speak": "朗读",
@@ -262,6 +264,7 @@
   },
   "timing": {
     "seconds": "{count} 秒",
+    "underSecond": "<1 秒",
     "minutesSeconds": "{minutes} 分 {seconds} 秒",
     "minutes": "{count} 分",
     "hoursMinutes": "{hours} 小时 {minutes} 分",
@@ -426,9 +429,7 @@
     "readPiNoticesAgain": "重新读取 Pi 通知",
     "readAgain": "重新读取",
     "thinking": "思考",
-    "thoughtFor": "思考了 {time}",
     "thinking2": "思考中…",
-    "thinking3": "思考中… {time}",
     "noSubagentActivityYet": "子 Agent 还没有动态。",
     "readingSubagentActivity": "正在读取子 Agent 动态…",
     "viewSubagentActivity": "查看子 Agent 动态",
@@ -445,6 +446,9 @@
     "copied": "已复制",
     "copyFailed": "复制失败",
     "copy2": "复制",
+    "askAgent": "交给 Agent",
+    "putAdvisorNoteInComposer": "把这条 Advisor 意见放进输入框",
+    "composerUnavailable": "无法打开输入框",
     "failed2": "失败 {count}",
     "uRL": "网址",
     "encoding": "编码",
@@ -714,6 +718,8 @@
     "turnTimeHint": "在新轮次结束时记录时间；已有轮次不会补写，关闭后已记录的时间仍会显示。",
     "foldTimeLabel": "活动行显示更新时间",
     "foldTimeHint": "显示活动行或折叠摘要的最近更新时间，使用查看设备的本地时区。",
+    "wholeSecondsLabel": "耗时取整到秒",
+    "wholeSecondsHint": "活动行和折叠摘要显示「2 秒」而不是「2.1 秒」。",
     "savedSettings": "已保存的设置",
     "restoreDefaults": "恢复默认",
     "vividActivity": "彩色活动行",
@@ -767,6 +773,10 @@
     "tailLinesInvalid": "请输入 5–500 的整数。",
     "commandColors": "命令着色",
     "commandColorsHint": "行头 shell 命令的语法着色（颜色来自主题）。",
+    "showIntent": "显示 OMP 工具意图",
+    "showIntentHint": "用 OMP 发起工具调用的原因替换工具调用行标题中的命令、文件或摘要。只有开启 OMP 的 tools.intentTracing 设置或 PI_INTENT_TRACING 时才会记录意图。",
+    "toolLabels": "显示工具名",
+    "toolLabelsHint": "在工具行图标后显示工具名（命令、编辑、读取……）。关闭后只保留类别图标和该行的命令、文件或摘要。",
     "whenOpen": "展开时",
     "alwaysColored": "始终",
     "foldConsecutiveThinkingAndTool": "完成后折叠连续的思考与工具行",
@@ -807,6 +817,7 @@
     "thinkingRowsOnly": "仅思考行",
     "all": "全部",
     "otherTools": "其他工具",
+    "advisorTools": "Advisor 消息",
     "taskListTools": "任务清单工具",
     "readAloud": "朗读",
     "ask": "提问",

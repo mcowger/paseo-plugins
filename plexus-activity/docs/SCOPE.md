@@ -34,11 +34,10 @@ to one API key, fed by Plexus's SSE event stream.
 
 ---
 
-## 2. Verified host constraints (Paseo SDK **0.10.0**)
+## 2. Verified host constraints (Paseo SDK **0.18.1**)
 
 All claims below were checked against the packages actually pinned in this repo
-(`skill-picker/node_modules/@getpaseo/plugin@0.10.0/dist/**`), not against `~/workspace/paseo`
-(which is at `v0.12.0` and has newer names).
+(`plexus-activity/node_modules/@getpaseo/plugin@0.18.1/dist/**`), not against `~/workspace/paseo`.
 
 | Fact | Evidence |
 |---|---|
@@ -48,16 +47,15 @@ All claims below were checked against the packages actually pinned in this repo
 | Settings are the **only** persistence API (`registerSettings` / `useSettings` / `settingsRpc`) | `dist/server/contracts.d.ts:16-36`; `dist/settings.d.ts` |
 | Settings files: `$PASEO_HOME/plugin-settings/<pluginId>/<id>.json`, mode `0o600`, temp+rename, sha256 revision | `v0.10.0:packages/server/src/server/plugins/settings/index.ts` (write path) |
 | Settings are "ordinary host-side JSON, **not a credential vault**" | `public-docs/plugins/reference.md` (settings section) |
-| **RPC is strictly request/response — there is no server→client push** | only `plugin.rpc.invoke.request` / `.response` exist: `@getpaseo/protocol@0.10.0/dist/messages.d.ts:1634,20990`; `server.handle` returns a single value: `dist/server/contracts.d.ts:33-36` |
+| **Server→client push exists (subscriptions)** | `defineSubscription`, `server.handle(contract, (input, ctx) => ctx.push(...))`, `useSubscription` in `@getpaseo/plugin@0.18.1`: `dist/rpc.d.ts:33`, `dist/server/contracts.d.ts:14-22,44`, `dist/client/rpc-context.d.ts:32` |
 | No `onStart`/`onStop`: the `contribute(server)` body is startup, the returned cleanup is shutdown | `dist/server/contracts.d.ts:38` |
 | Theme is exactly 11 tokens (`surface0/1/2`, `border`, `foreground`, `foregroundMuted`, `accent`, `accentForeground`, `statusSuccess`, `statusWarning`, `statusDanger`) | `dist/contracts.d.ts:4-17` |
-| Host UI: `Icon`, `Modal`, `useToast`, `copyText`, `FlatList`, `ScrollView`, `TextInput` | `dist/client/react-native.d.ts` |
+| Host UI: `Icon`, `Modal`, `useToast`, `ScrollView`, `TextInput` | `dist/client/ui.d.ts` |
 | Settings UI: `SettingsSection`, `SettingsRow`, `SettingsInput` (with `secureTextEntry`), `SettingsSelect`, `SettingsAction` | `dist/client/ui.d.ts:2-58` |
 | `openSettings(screenId)` exists on the client context | `dist/client/contracts.d.ts` (`PluginCommandCapabilities`) |
 | Client bundle: esbuild `es2020`/CJS, `async-await` downleveled, `@getpaseo/*`, `react`, `react-native`, `zod`, `@tanstack/react-query` external; **no ES6 classes**; evaluated via `eval()` on Hermes | `v0.10.0:packages/server/src/server/plugins/compiler.ts`; repo `AGENTS.md` |
 
-**Consequence (drives the whole design):** the server module owns the Plexus SSE connection and a
-bounded in-memory store; the panel polls a snapshot RPC. There is no supported push channel at 0.10.0.
+**Consequence (drives the whole design):** the server module owns the Plexus SSE connection and a bounded in-memory store. The panel receives pushed deltas on the `plexus.activity.stream` subscription and reads the snapshot RPC on mount, on resume, and as a 60 s backstop.
 
 ---
 
@@ -159,17 +157,15 @@ and `hasError` (both are query-time `EXISTS` subqueries and are absent from SSE 
 | 4.1 | **Always stacked cards**, one presentation at every width. No grid, no horizontal scroll. | user |
 | 4.2 | **Key scope = in-panel dropdown (All keys + key names) plus a persisted settings default.** | user |
 | 4.3 | **No row detail view.** Only the values Plexus renders in its cells; tooltip-only data stays unrendered. | user |
-| 4.4 | **`status`, `date`, `apiKey` are carried for correctness but never rendered on a card.** Status drives in-flight treatment and error handling; date drives ordering; apiKey drives the scope filter. | user |
+| 4.4 | **`status`, `date`, `apiKey`, and the META fields are rendered.** Reverses the earlier "never rendered" decision. Status drives the status icon and in-flight treatment; date drives ordering and the time cell; apiKey drives the scope filter and the key cell. | user |
 | 4.5 | Panel registered for **both** hosts (`locations: ["workspace", "explorer"]`), **plus** a surface and sidebar item. The original explorer-only registration was unreachable on compact layouts: the compact tab switcher offers only new agent and new terminal, the compact Explorer overlay has no panel launcher, and a plugin `openPanel(..., { location: "explorer" })` does not reveal the overlay. The sidebar row is the one host-wide entry that exists on every layout. Data stays host-global. | user request + mobile findings |
 | 4.6 | Admin key + base URL stored in one plugin settings document; no env-var override. | user + SDK constraint |
 
-### 4.4 — visible consequence to accept
+### 4.4 — rendered on every row
 
-With no status badge, an `error` request renders as a card with `-` tokens, `-` cost and a short
-duration, indistinguishable from a request that has not yet reported usage. In-flight requests are
-identifiable because their `Dur` ticks and their perf line shows an estimated `~N t/s` (§7.3).
-If that proves confusing in use, the minimal fix is a single `statusDanger`-tinted cost value for
-non-`success` rows — **not implemented unless requested.**
+Status, date and key appear on every row. An in-flight row is identifiable by its ticking `Dur`, its
+`~N t/s` estimate and its warning left edge. An `error` row shows the error icon, so it no longer reads
+as an unreported request.
 
 ---
 
@@ -179,19 +175,18 @@ non-`success` rows — **not implemented unless requested.**
  Plexus daemon                Paseo daemon (plugin server module)        Paseo app (plugin client)
 ┌──────────────┐  SSE   ┌─────────────────────────────────────┐        ┌──────────────────────┐
 │ /v0/management│──────►│ sse.ts  (parse frames)              │        │ panel.tsx            │
-│   /events    │        │ live-store.ts (merge, cap, journal) │◄──RPC──│  useActivity() poll  │
+│   /events    │        │ live-store.ts (merge, cap, journal) │◄──sub──│  useActivity() push  │
 │ /v0/management│──────►│ service.ts (connect, backoff,       │  delta │  card.tsx            │
 │   /usage     │  REST  │   backfill, degraded mode)          │        │  scope-select.tsx    │
 │ /v0/management│──────►│                                     │        │  settings-screen.tsx │
 │   /keys      │        └─────────────────────────────────────┘        └──────────────────────┘
-└──────────────┘           settings document (admin key, baseUrl)          polls every 1.5–5 s
+└──────────────┘           settings document (admin key, baseUrl)          pushes deltas
 ```
 
 - One SSE connection per plugin subprocess, independent of panel mount/unmount.
-- The server keeps ≤ 250 records; the panel renders what the snapshot returns.
-- Updates reach the panel by polling (only supported path at 0.10.0). Worst-case visual latency ≈ poll
-  interval (1.5 s with in-flight rows, 5 s idle). In-flight durations tick locally at 4 Hz, so the feed
-  still looks continuous.
+- The server keeps ≤ 250 records; the panel keeps and renders the newest 100 (`MAX_CLIENT_ROWS`).
+- Updates reach the panel by server push (`plexus.activity.stream`, debounced 100 ms per subscriber). The panel
+  re-reads the snapshot every 60 s as a backstop. In-flight durations tick locally at 2.5 Hz, so the feed still looks continuous.
 
 ### 5.1 Why not consume SSE in the client
 
@@ -209,18 +204,19 @@ Plexus desktop column order is `Status | Date | Key | API | Model | Tokens | Cos
 
 | Plexus cell | Field(s) | Card rendering |
 |---|---|---|
-| API | `incomingApiType` → `outgoingApiType`, `isStreamed`, `isRaw`, `isPassthrough`, `isVisionFallthrough` | Line 1: `chat→messages · stream · raw · vision` (flags only when true) |
-| Model (line 2) | `finalAttemptModel ?? selectedModelName` | Line 2: `gpt-5.4` |
-| Model (line 3) | `reasoningEffort` | Line 2: `· high` (capitalized) |
-| Model (line 3) | `serviceTier` / `requestedServiceTier` | Line 2: `· priority`, `· flex→priority` when requested ≠ reported |
-| Tokens | `tokensInput`, `tokensCached`, `tokensCacheWrite`, `tokensOutput`, `tokensReasoning`, `tokensEstimated` | Line 3: `↑1.2k (c0/w0) ↓340 (r0)` + `*` when estimated |
-| Cost | `costTotal` | Line 3: `$0.004200` |
-| Perf | `durationMs`, `ttftMs`, `tokensPerSec`, derived E2E | Line 4: `2.3s · TTFT 410ms · 148 t/s · E2E 152 t/s` |
-| Status / Date / Key | — | **not rendered** (decision 4.4) |
-| Meta | — | **excluded** (user) |
-| Model (line 1) | `incomingModelAlias` | **excluded** — user asked for the slug only; add as a prefix if wanted later |
-| Model (line 2) | `provider` prefix / `upstreamModel` rewrite | **excluded** — "no underlying provider needed" |
-| Model (line 4) | `visionFallthroughModel` | **excluded** (redundant with the `vision` flag) |
+| Status | `responseStatus` | icon: success CircleCheck, pending Loader, error CircleX, other CircleAlert |
+| Date | `date` | local clock `h:mm:ss AM` over `Mon D` |
+| Key | `apiKey` | key name; right-aligned and truncated in the compact card |
+| API | `incomingApiType` → `outgoingApiType`, `isStreamed` (Zap), `isPassthrough` (MoveHorizontal), `isRaw`, `isVisionFallthrough` (Eye) | lucide stand-ins for provider logos (messages Asterisk, chat/completions Aperture, responses Orbit, gemini/vertex Sparkles, ollama Box, antigravity Rocket, unknown CircleQuestionMark) with flags shown when true |
+| Model (line 1) | `incomingModelAlias` | bold alias |
+| Model (line 2) | `reasoningEffort` (BrainCog), `serviceTier` / `requestedServiceTier` | effort chip; tier text |
+| Model (line 3) | `provider`:`modelSlug` (`finalAttemptModel ?? selectedModelName`) | muted routed model |
+| Tokens | `tokensInput`, `tokensCached`, `tokensCacheWrite`, `tokensOutput`, `tokensReasoning`, `tokensEstimated` | ↑ input; cache read/write (warning) and ↓ output; reasoning (accent); `*` when estimated |
+| Cost | `costTotal` | `$0.004200` |
+| Perf | `durationMs`, `ttftMs`, `tokensPerSec`, derived E2E | Dur, TTFT, t/s, E2E stacked |
+| Meta | `messageCount` (MessagesSquare), `toolCallsCount` (PlugZap), `toolsDefined` (Wrench), `finishReason` | counts when non-zero; finish icon and text: end_turn CirclePause, stop Octagon, tool_calls/tool_use Hammer, length/max_tokens RulerDimensionLine, other ChevronDown |
+| Provider logos | — | **lucide stand-ins** (inline-SVG icons do not render in the native app) |
+| Model (line 4) | `visionFallthroughModel` | **excluded** (redundant with the vision flag) |
 
 The mapping, merge and formatting live in `shared/` and are unit-tested; components only render.
 
@@ -335,7 +331,7 @@ Three contracts, all zod-validated on both sides. No contract ever returns the a
 config, or `costMetadata`.
 
 ```ts
-// 1. delta snapshot, the polling workhorse
+// 1. delta snapshot: mount, resume, and 60 s backstop
 plexusActivity.snapshot
   in : { scope: string | null; since: number | null }
   out: {
@@ -423,7 +419,7 @@ is `{ id, title, icon, keywords? }` and the workspace form calls `onSelect(conte
 
 - Root `flex: 1`, `surface0` background; header row + `FlatList`.
 - Header: scope selector (`All keys` + names from `plexusActivity.keys`), connection pill, and a
-  "pause" toggle that stops polling and delta application without dropping the server stream.
+  "pause" toggle that stops applying pushed deltas without dropping the server stream.
   Key names are truncated with a middle ellipsis; the selector is a small `Modal` list rather than a
   native picker so it looks the same on iOS, Android and web.
 - If `plexusActivity.keys` is `unauthorized`/`unavailable`, the selector falls back to a free-text key
@@ -435,18 +431,19 @@ is `{ id, title, icon, keywords? }` and the workspace form calls `onSelect(conte
 
 ### 11.3 Card
 
-Four text lines, all values from §6; `props: { row, now, offset, theme, compact }`:
+Two layouts, chosen from the measured list width (`isWideLayout` in `client/styles.ts`). The wide layout
+(row width ≥ 720 pt) is a logs table with a column header row, in Plexus's column order
+`Status | Date | Key | API | Model | Tokens | Cost | Perf | Meta`. Narrower lists get a compact card: line 1
+status, time, date and key; then the model alias with its effort chip and service tier; the muted
+`provider:model`; the API line with flags; tokens and cost; perf; meta. Both layouts render the same cells.
 
-```
-chat→messages · stream · raw
-gpt-5.4 · High · priority
-↑1.2k (c0/w0) ↓340 (r0) · $0.004200
-2.3s · TTFT 410ms · 148 t/s · E2E 152 t/s
-```
-
-- Abbreviations (`c`, `w`, `r`, `t/s`) stay fixed at every width; wide docks simply get more whitespace.
-  Values wrap rather than clip when a long slug pushes the line.
-- In-flight rows: perf line shows ticking `Dur` + `~N t/s` in `foregroundMuted`; no status badge (4.4).
+- Icons are lucide names through `Icon`; inline-SVG icons do not render in the native app, so API shows
+  lucide stand-ins for the provider logos with an arrow icon between them.
+- Colour roles (documented in `client/styles.ts`): success → `statusSuccess`; in-flight, cache read/write,
+  `length` finish, vision fallthrough → `statusWarning`; error, `stop` finish → `statusDanger`; reasoning
+  effort/tokens and message/tool-call counts → `accent`; everything else → `foregroundMuted`.
+- In-flight rows: `Dur` ticks, the perf line shows `~N t/s`, and the row has a `statusWarning` left edge.
+- Counts are shown only when non-zero; cache and reasoning tokens likewise.
 
 ### 11.4 Connection pill
 
@@ -482,8 +479,8 @@ placeholder `••••••••` when one is already stored; "Clear key" r
 
 ```
 plexus-activity/
-  paseo-plugin.json        { "id": "plexus-activity", "requirements": { "paseo": ">=0.12.0" } }
-  package.json             @getpaseo/* pinned 0.12.0 (sdk:check enforced)
+  paseo-plugin.json        { "id": "plexus-activity", "requirements": { "paseo": ">=0.17.5" } }
+  package.json             @getpaseo/* pinned 0.17.5 (sdk:check enforced)
   tsconfig.json            lib: ["ES2023"] — no DOM, noUncheckedIndexedAccess
   vitest.config.ts         aliases the host-provided @getpaseo/* modules to a stub
   index.client.tsx         panel + surface + sidebar item + settings screen + commands
@@ -504,7 +501,7 @@ plexus-activity/
     *.test.ts              fake timers + a scripted port
   client/
     panel.tsx  card.tsx  scope-select.tsx  settings-screen.tsx
-    use-activity.ts        snapshot polling + key list + session scope memory
+    use-activity.ts        push subscription + 60 s backstop snapshot + key list + scope memory
     styles.ts              one memoized theme/compact style factory
     index.client.test.ts   registration contract (panel, surface, sidebar item, commands)
     bundle.test.ts         esbuild + no-classes + size budget + hermesc
@@ -522,7 +519,7 @@ the pins) and listed in the root `README.md` plugin list.
 
 | # | Risk | Impact | Mitigation |
 |---|---|---|---|
-| R1 | No server→client push at 0.10.0 | 1.5–5 s display latency | small delta payloads; local 4 Hz ticker for durations |
+| R1 | Subscription stream drops silently | stale panel until the 60 s backstop | snapshot backstop; local 2.5 Hz ticker for durations |
 | R2 | Settings are not a credential vault; `useSettings` exposes the key to the plugin client | key readable by any client authorized to manage the host | write-only field, never in RPC output, never logged; documented |
 | R3 | `GET /v0/management/keys` returns plaintext secrets | accidental leak | project `Object.keys()` only; zod output schema forbids extra fields; test asserts `secret` never serialized |
 | R4 | Proxy buffering of SSE (no `X-Accel-Buffering`) | frozen panel while claiming live | 45 s watchdog → degraded 10 s polling; 60 s backfill backstop |
@@ -564,10 +561,9 @@ ignores, and a 500-row `limit` cap that is not enforced. We neither use nor rely
 
 Verified locally:
 
-- 98 unit tests across format parity, API labels and the bytes-per-token heuristic, record folding and
-  ordering, SSE framing, store deltas/caps/eviction, and the service state machine (connect, backfill,
-  sparse merge, ping handling, degraded polling, idle abort, 401 halt, reconnect backoff, settings-change
-  reset, key caching/refresh, verify, idempotent cleanup).
+- 105 unit tests across format parity, API labels and the bytes-per-token heuristic, record folding and
+  sparse merge, ping handling, idle abort, 401 halt, reconnect backoff, settings-change reset, key
+  caching/refresh, verify, idempotent cleanup, push fold and subscriber abort cleanup.
 - `biome check`, `tsc --noEmit`, and root `npm run sdk:check` are clean.
 - `client/bundle.test.ts` reproduces Paseo's client compile: no ES6 classes, 48 KB bundle (budget
   320 KB), and `hermesc` bytecode generation on hosts with the prebuilt.
@@ -585,7 +581,5 @@ Not yet verified — needs a real Plexus and a device:
 
 ## 16. Open items (decide later, not blockers)
 
-- Whether to render `incomingModelAlias` as a prefix (Plexus's Model line 1).
-- Whether error rows need a `statusDanger` cost tint, given decision 4.4 hides status.
 - Whether to keep finished rows forever in the view or expire them after N minutes of idleness.
 - Whether a per-workspace default scope is meaningful (currently one host-scoped setting).

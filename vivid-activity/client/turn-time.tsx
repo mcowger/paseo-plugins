@@ -1,5 +1,5 @@
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 import type { TurnTimeData } from "../shared/turn-time";
@@ -29,6 +29,7 @@ export function TurnTimeRow({ item, theme, layout }: PluginTimelineItemProps<Tur
         justifyContent: "flex-end",
         gap: 5,
         minHeight: metrics.rowMinHeight,
+        marginHorizontal: metrics.marginHorizontal,
         marginTop: metrics.marginTop,
         marginBottom: metrics.marginBottom,
         paddingVertical: metrics.rowPaddingVertical,

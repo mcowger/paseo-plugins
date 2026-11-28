@@ -6,7 +6,7 @@ The panel mirrors the columns an operator actually reads on Plexus's admin Logs 
 tokens, cost, and performance — and updates as requests stream, so a busy Plexus can be watched without
 leaving Paseo. Scope it to a single API key from the panel header when you only care about one client.
 
-Paseo 0.12.0+. [Scope and design rationale](./docs/SCOPE.md).
+Paseo 0.17.5+. [Scope and design rationale](./docs/SCOPE.md).
 
 ## Setup
 
@@ -31,38 +31,34 @@ The key is stored server-side in `$PASEO_HOME/plugin-settings/plexus-activity/co
 
 ## What a row shows
 
-```
-chat→messages · stream
-gpt-5.4 · High · Priority
-↑1.2k (c0/w0) ↓340 (r0) · $0.004200
-2.3s · TTFT 410ms · 148.4 t/s · E2E 152.0 t/s
-```
+Wide lists show a logs table with a column header row (`Status | Date | Key | API | Model | Tokens | Cost | Perf | Meta`).
+Narrow lists show a compact card with the same fields.
 
-Line 1: incoming→outgoing API type plus `stream` / `raw` / `passthrough` / `vision` flags.
-Line 2: model slug, reasoning effort, service tier (`Flex→Priority` when the provider reported a
-different tier than requested).
-Line 3: input, cached and cache-write tokens, output and reasoning tokens (`*` when token counts were
-estimated), and the request cost in USD.
-Line 4: duration, time to first token, provider tokens/sec, and end-to-end tokens/sec. While a request
-is in flight the duration ticks and the line shows an estimated `~N t/s` from the stream byte rate.
+- Status icon, local date and time, and the API key name.
+- API: incoming→outgoing protocol labels, with stream, passthrough, raw and vision flags when set.
+- Model: alias (bold), reasoning effort chip, service tier, and the muted `provider:model`.
+- Tokens: input with cache read/write, output with reasoning tokens (`*` when estimated), and cost in USD.
+- Perf: duration, time to first token, provider tokens/sec, and end-to-end tokens/sec. In-flight requests
+  tick and show an estimated `~N t/s`.
+- Meta: message count, tool-call count, tools defined, and the finish reason, shown when present.
 
-Deliberately **not** shown: Plexus's META column (`messageCount`, `toolCallsCount`, `toolsDefined`,
-`finishReason`), provider names, model aliases, attribution, source IP, and the per-row status/date/key
-columns. Status, date, and key are still carried internally so in-flight requests, ordering, and key
-scoping behave correctly.
+Colours come only from Paseo theme tokens, and every icon is a lucide name (inline-SVG icons do not
+render in the native app), so provider logos are lucide stand-ins. The panel keeps the newest 100 rows.
+Not shown: attribution, source IP, and the vision fallthrough model name.
 
 ## How it works
 
 ```
 Plexus  ──SSE──►  plugin server (owns the socket, folds rows, keeps a delta journal)
                         ▲
-                        └── poll every 1.5–5 s ── plugin client (Explorer panel)
+                        └── push deltas ── plugin client (Explorer panel)
 ```
 
-Paseo 0.12.0 has no server-to-client push channel, so the panel polls a delta snapshot. The server keeps
-the SSE connection open regardless of whether the panel is mounted, backfills from
-`GET /v0/management/usage` on every (re)connect, and falls back to REST polling when a proxy buffers the
-event stream. In-flight durations are ticked locally at 4 Hz between polls.
+Paseo 0.17.5 has server-to-client subscriptions. The panel receives a reset snapshot, then debounced deltas on
+`plexus.activity.stream` as the server folds changes. A snapshot RPC re-syncs it on mount, on resume, and every
+60 s as a backstop. The server keeps the SSE connection open regardless of whether the panel is mounted,
+backfills from `GET /v0/management/usage` on every (re)connect, and falls back to REST polling when a proxy
+buffers the event stream. In-flight durations are ticked locally at 2.5 Hz between pushes.
 
 ## Behaviour worth knowing
 

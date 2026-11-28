@@ -59,6 +59,7 @@ export const copyText = async () => {};
 export const useToast = () => ({ error() {} });
 export const useSettings = () => globalThis.__vividSettings ?? ({ status: "loading" });
 export const useAgent = (_, selector) => selector?.({ cwd: undefined, provider: globalThis.__vividAgentProvider });
+export const useComposers = () => [];
 export const usePaseo = () => ({ agents: { ref: () => ({}) } });
 const invoke = async () => globalThis.__vividRpcResult ?? {};
 export const useRpc = () => invoke;

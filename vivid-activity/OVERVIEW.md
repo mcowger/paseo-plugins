@@ -10,7 +10,7 @@ Expanding a row shows highlighted commands with output and exit code, file reads
 
 ## Settings
 
-No setup is needed. Requires Paseo 0.11.1 or later. Open the Vivid Activity settings page from Paseo's
+No setup is needed. Requires Paseo 0.18.1 or later. Open the Vivid Activity settings page from Paseo's
 Settings → Plugins, from the Vivid Activity row in the app's sidebar, or from "Open Vivid Activity settings"
 in the Command Center — all three show the same page:
 
@@ -24,10 +24,11 @@ in the Command Center — all three show the same page:
 - Running animation: spinner (default), sparkle, orb, or a dot grid as a snake or a twinkle, with live previews.
 - Code font: family (web, desktop), size, line spacing.
 - Command colors: when open (default) or always — the shell command in a row's title carries the theme's syntax colors.
+- OMP tool intent: on by default — shows OMP's reason for a tool call in place of the row header's command, file or summary. OMP records it only when `tools.intentTracing` or `PI_INTENT_TRACING` is on.
 - Wrap diff lines: off by default (long diff lines scroll sideways); on wraps them to the width.
 - Thinking rows: follow the output live (default off) with a 5–500 line window (default 20); the per-row Expand all still shows everything.
 - Follow new output: one switch per area (command output, worktree and sub-agent logs, task lists, browser), on by default. While a row is still running, its open details stay at the newest output and long output shows its latest 20 lines; finished rows open at the top.
-- Expansion for each kind of row: always, newest only, failed only, or collapsed. A fold summary with failures starts expanded.
+- Expansion for each kind of row, including OMP Advisor messages: always, newest only (the Advisor default), failed only, or collapsed. A fold summary with failures starts expanded.
 
 A preview card at the top of the settings page shows sample rows that follow the strength, palette and wrap settings live.
 

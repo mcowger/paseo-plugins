@@ -2,10 +2,20 @@
 
 ## Unreleased
 
+- Require Paseo 0.17.5 or later (so 0.17.5 apps load it); the SDK is pinned to 0.17.5.
+- Show an OMP tool call's intent (Paseo 0.18.1 `metadata.intent`) in place of the row header's command, file or summary, controlled by a setting that is on by default.
+- Show OMP Advisor notes as severity-colored messages, with a dedicated expansion setting (newest only by default).
+- Each Advisor note has an "Ask agent" button that quotes the note into the agent's message composer (after any draft) and focuses it, so you can edit before sending.
 - Add OMP grep, glob, eval and web search details. Show OMP batched agent tasks separately from OpenCode task calls.
 - Show MCP text results from direct output and content-block envelopes.
 - Recover missing OMP MCP result text from the agent's local session when Paseo omits it from the timeline.
 - Recover missing OMP grep search output and executed `xd://` device results from the agent's local session.
+- Phone rows reach into the host's side padding (8px each side), so narrow screens give the row more width.
+- Durations read `2.1s`, `1m 5s`, `1h 3m` in English. A new "Round durations to whole seconds" setting shows `2s` (`<1s` under half a second).
+- A new "Show tool names" setting (on by default): off drops the tool name (Command, Edit…) and leads with the category icon; rows with no command, file or summary keep their name.
+- Diff counts on a row header share one compact pill (`+28 −29`).
+- Thinking rows read like tool rows: "Thinking", then steps and tokens. The vivid palette shows the time in the timing column; the other palettes show no time. With tool names off, the brain tile replaces the word.
+- OMP eval rows get their own "Code" look (code icon, orange) and count in folded summaries, instead of the gray puzzle of "Other".
 
 ## 0.11.0 (2026-11-02)
 

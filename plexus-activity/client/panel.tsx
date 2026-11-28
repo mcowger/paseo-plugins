@@ -1,14 +1,21 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { type PluginSurfaceProps, useSettings } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, type ListRenderItemInfo, Pressable, Text, View } from "react-native";
+import {
+  FlatList,
+  type LayoutChangeEvent,
+  type ListRenderItemInfo,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
 import { isPendingStatus } from "../shared/format";
 import { plexusConfig } from "../shared/settings";
 import type { ConnectionStatus, UsageRow } from "../shared/view";
-import { ActivityCard } from "./card";
+import { ActivityCard, ActivityTableHeader } from "./card";
 import { ScopeSelector } from "./scope-select";
-import { type ActivityStyles, createActivityStyles } from "./styles";
+import { type ActivityStyles, createActivityStyles, isWideLayout } from "./styles";
 import { useActivityFeed, usePlexusKeys } from "./use-activity";
 
 /**
@@ -144,16 +151,24 @@ export function ActivityPanel({ theme, layout, openSettings }: ActivityPanelProp
     openSettings("settings");
   }, [openSettings]);
 
+  const [listWidth, setListWidth] = useState(0);
+  const wide = isWideLayout(listWidth);
+
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<UsageRow>) => (
       <ActivityCard
         row={item}
         now={isPendingStatus(item.status) ? feed.now : null}
         styles={styles}
+        wide={wide}
       />
     ),
-    [feed.now, styles],
+    [feed.now, styles, wide],
   );
+
+  const onListLayout = useCallback((event: LayoutChangeEvent) => {
+    setListWidth(event.nativeEvent.layout.width);
+  }, []);
 
   const keyExtractor = useCallback((row: UsageRow) => row.requestId, []);
 
@@ -240,6 +255,9 @@ export function ActivityPanel({ theme, layout, openSettings }: ActivityPanelProp
         initialNumToRender={10}
         windowSize={7}
         extraData={feed.now}
+        onLayout={onListLayout}
+        ListHeaderComponent={wide ? <ActivityTableHeader styles={styles} /> : null}
+        stickyHeaderIndices={wide ? [0] : undefined}
       />
     );
   };

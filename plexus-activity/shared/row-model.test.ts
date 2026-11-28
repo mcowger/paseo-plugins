@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   compareNewestFirst,
   createEmptyRecord,
+  foldActivityUpdate,
   isInFlight,
+  MAX_CLIENT_ROWS,
   matchesScope,
   mergeRecord,
   toUsageRow,
 } from "./row-model";
-import { usageRowSchema } from "./view";
+import { type ActivityUpdate, usageRowSchema } from "./view";
 
 describe("mergeRecord", () => {
   it("applies only defined fields", () => {
@@ -141,14 +143,79 @@ describe("toUsageRow", () => {
     expect(toUsageRow(record, 1, null).modelSlug).toBe("claude-sonnet-4");
   });
 
-  it("carries the live estimate but never a key name", () => {
+  it("carries the live estimate and the logs-table fields", () => {
     const record = mergeRecord(createEmptyRecord("req-1", 1), {
       requestId: "req-1",
       apiKey: "team-a",
       responseStatus: "pending",
+      provider: "anthropic",
+      messageCount: 4,
+      toolCallsCount: 2,
+      toolsDefined: 3,
+      finishReason: "tool_use",
     });
     const row = toUsageRow(record, 2, 42.5);
     expect(row.liveTokensPerSec).toBe(42.5);
-    expect(Object.keys(row)).not.toContain("apiKey");
+    expect(row.apiKey).toBe("team-a");
+    expect(row.provider).toBe("anthropic");
+    expect(row.messageCount).toBe(4);
+    expect(row.toolCallsCount).toBe(2);
+    expect(row.toolsDefined).toBe(3);
+    expect(row.finishReason).toBe("tool_use");
+  });
+});
+
+describe("foldActivityUpdate", () => {
+  const rowFor = (requestId: string, updatedSeq: number, startTime = 1000) =>
+    toUsageRow(createEmptyRecord(requestId, startTime), updatedSeq, null);
+  const update = (overrides: Partial<ActivityUpdate>): ActivityUpdate => ({
+    status: {
+      configured: true,
+      connection: "live",
+      lastEventAt: null,
+      lastError: null,
+      retryInMs: null,
+    },
+    cursor: 0,
+    serverNow: 0,
+    reset: false,
+    rows: [],
+    ...overrides,
+  });
+
+  it("replaces every row on reset", () => {
+    const result = foldActivityUpdate(
+      [rowFor("a", 1)],
+      update({ reset: true, rows: [rowFor("b", 2)] }),
+    );
+    expect(result.map((row) => row.requestId)).toEqual(["b"]);
+  });
+
+  it("upserts rows by requestId", () => {
+    const result = foldActivityUpdate(
+      [rowFor("a", 1)],
+      update({ rows: [rowFor("a", 3), rowFor("b", 2)] }),
+    );
+    expect(result.map((row) => [row.requestId, row.updatedSeq])).toEqual([
+      ["b", 2],
+      ["a", 3],
+    ]);
+  });
+
+  it("keeps the newer copy when a stale update arrives", () => {
+    const result = foldActivityUpdate([rowFor("a", 5)], update({ rows: [rowFor("a", 2)] }));
+    expect(result[0]?.updatedSeq).toBe(5);
+  });
+
+  it("caps the list at the newest rows", () => {
+    const rows = Array.from({ length: 300 }, (_, index) => rowFor(`r${index}`, index, index));
+    const result = foldActivityUpdate([], update({ reset: true, rows }));
+    expect(result).toHaveLength(MAX_CLIENT_ROWS);
+    expect(result[0]?.requestId).toBe("r299");
+  });
+
+  it("returns the previous array when an update carries no rows", () => {
+    const previous = [rowFor("a", 1)];
+    expect(foldActivityUpdate(previous, update({}))).toBe(previous);
   });
 });

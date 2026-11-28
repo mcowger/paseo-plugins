@@ -1,8 +1,8 @@
 # Paseo plugins
 
-Plugins and local experiments for [Paseo](https://paseo.sh/), targeting the Paseo 0.12 plugin API and
-`@getpaseo/*` SDK `0.12.0`. Plugins that need newer host APIs pin their own SDK version in
-`.paseo-sdk.json`.
+Plugins and local experiments for [Paseo](https://paseo.sh/), targeting the Paseo 0.17 plugin API and
+`@getpaseo/*` SDK `0.17.5`; every plugin requires Paseo 0.17.5 or later. A plugin that needs a newer
+host pins its own SDK version in `.paseo-sdk.json`.
 
 Plugins use separate `index.client.tsx` and `index.server.ts` entries with strict `client/`,
 `server/`, and `shared/` boundaries. See Paseo's [plugin guide](https://paseo.sh/docs/plugins.md)
@@ -11,8 +11,8 @@ when contributing changes.
 ## Plugins in this repository
 
 - [Enterprise usage](./enterprise-usage/README.md): configurable, multi-host Claude, Codex, and OpenRouter meters. Requires Paseo 0.18.1 or later.
-- [Colorful agent activity](./colorful-agent-activity/README.md)
-- [Vivid Activity](./vivid-activity/README.md): a separate fork with folding, timing, and OMP tool views. Use it instead of Colorful Agent Activity, not alongside it.
+- [Vivid Activity](./vivid-activity/README.md): folding, timing, and OMP tool views.
+- [Turn speed](./paseo-turn-speed/README.md): upstream fork with a minimal numeric composer pill.
 - [Paseo Worktrunk](./paseo-worktrunk/README.md): experimental Worktrunk placement and setup hooks.
 - [Plexus activity](./plexus-activity/README.md): live Plexus request activity in the Explorer dock,
   fed by Plexus's SSE event stream and scoped optionally to one API key.
