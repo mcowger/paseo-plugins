@@ -5,6 +5,7 @@
 - Require Paseo 0.17.5 or later (so 0.17.5 apps load it); the SDK is pinned to 0.17.5.
 - Show an OMP tool call's intent (Paseo 0.18.1 `metadata.intent`) in place of the row header's command, file or summary, controlled by a setting that is on by default.
 - Show OMP Advisor notes as severity-colored messages, with a dedicated expansion setting (newest only by default).
+- Each Advisor note has an "Ask agent" button that quotes the note into the agent's message composer (after any draft) and focuses it, so you can edit before sending.
 - Add OMP grep, glob, eval and web search details. Show OMP batched agent tasks separately from OpenCode task calls.
 - Show MCP text results from direct output and content-block envelopes.
 - Recover missing OMP MCP result text from the agent's local session when Paseo omits it from the timeline.

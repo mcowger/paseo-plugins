@@ -48,6 +48,7 @@ export const useRevealedText = (text) => text;
 export const copyText = async () => {};
 export const useToast = () => ({ error() {} });
 export const useAgent = () => undefined;
+export const useComposers = () => [];
 export const usePaseo = () => ({ agents: { ref: () => ({}) } });
 export const useRpc = () => async () => ({});
 export const useSettings = () => globalThis.__vividSettings ?? ({ status: "loading" });

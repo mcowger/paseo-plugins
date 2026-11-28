@@ -45,3 +45,16 @@ export function parseAdvisorNotes(text: string): AdvisorNote[] {
 export function isAdvisorTool(name: string): boolean {
   return name.trim().toLowerCase() === "advisor";
 }
+
+/** The composer prompt that hands one note to the agent, quoted so its markdown stays intact. */
+export function advisorPrompt(note: AdvisorNote): string {
+  const source = note.advisor ? `this ${note.severity} from the ${note.advisor} advisor` : `this advisor ${note.severity}`;
+  const quoted = note.text.split(/\r?\n/).map((line) => (line ? `> ${line}` : ">")).join("\n");
+  return `Please address ${source}:\n\n${quoted}`;
+}
+
+/** Appends to what the user already typed instead of replacing it. */
+export function appendToPrompt(current: string, addition: string): string {
+  const kept = current.trimEnd();
+  return kept ? `${kept}\n\n${addition}` : addition;
+}

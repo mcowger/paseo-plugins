@@ -1,14 +1,14 @@
 import { t } from "../shared/text";
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { useAgent, useRpc, useSettings } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { useAgent, useComposers, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 // Deprecated entry kept for this hook alone: `StreamedText` cannot serve a renderer that splits the revealed string.
 import { useRevealedText } from "@getpaseo/plugin/client/react-native";
 import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Image, Pressable, Text, View, type ScrollView as NativeScrollView, type TextStyle } from "react-native";
 import { commandBadge, fileBadge, type Badge } from "../shared/brand";
-import { isAdvisorTool, parseAdvisorNotes } from "../shared/advisor";
+import { advisorPrompt, appendToPrompt, isAdvisorTool, parseAdvisorNotes, type AdvisorNote } from "../shared/advisor";
 import { extractCodeModeCode, isCodeModeTool } from "../shared/codemode";
 import { exaToolKind } from "../shared/exa";
 import { githubToolKind } from "../shared/github";
@@ -805,6 +805,36 @@ function SearchDetail({
   );
 }
 
+function AdvisorNotes({ text, agentId, theme, styles }: { text: string; agentId: string; theme: Theme; styles: ReturnType<typeof useActivityStyles> }) {
+  const composer = useComposers({ agentId })[0];
+  const toast = useToast();
+  const prefill = useCallback((note: AdvisorNote) => {
+    if (!composer) return;
+    const next = appendToPrompt(composer.prompt, advisorPrompt(note));
+    composer.setPrompt(next);
+    void composer.focus({ selection: { start: next.length, end: next.length } }).catch(() => toast.error(t("ui.composerUnavailable")));
+  }, [composer, toast]);
+  const canPrefill = Boolean(composer);
+  return <View style={{ gap: 8 }}>{parseAdvisorNotes(text).map((note, index) => {
+    const color = note.severity === "blocker" ? theme.colors.statusDanger
+      : note.severity === "concern" ? theme.colors.statusWarning : theme.colors.accent;
+    return <View key={index} style={{ backgroundColor: theme.colors.surface1, borderLeftWidth: 3, borderLeftColor: color, borderRadius: 8, padding: 10, gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text style={{ color, fontWeight: "700", fontSize: 12, flexShrink: 1 }}>
+          {note.advisor ? `${note.advisor} · ${note.severity}` : `Advisor · ${note.severity}`}
+        </Text>
+        {canPrefill ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={t("ui.putAdvisorNoteInComposer")} onPress={() => prefill(note)} style={[styles.copyButton, { flexShrink: 0 }]}>
+            <Icon name="MessageSquarePlus" color={styles.copyText.color} size={11} />
+            <Text style={styles.copyText}>{t("ui.askAgent")}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <ReasoningMarkdown text={note.text} theme={theme} styles={styles} />
+    </View>;
+  })}</View>;
+}
+
 export function DetailBody({
   data,
   agentId,
@@ -1033,16 +1063,7 @@ export function DetailBody({
     case "plain_text": {
       const text = detail.text || directMcpText || recoveredText;
       if (isAdvisorTool(data.name) && text?.trim()) {
-        return <View style={{ gap: 8 }}>{parseAdvisorNotes(text).map((note, index) => {
-          const color = note.severity === "blocker" ? theme.colors.statusDanger
-            : note.severity === "concern" ? theme.colors.statusWarning : theme.colors.accent;
-          return <View key={index} style={{ backgroundColor: theme.colors.surface1, borderLeftWidth: 3, borderLeftColor: color, borderRadius: 8, padding: 10, gap: 4 }}>
-            <Text style={{ color, fontWeight: "700", fontSize: 12 }}>
-              {note.advisor ? `${note.advisor} · ${note.severity}` : `Advisor · ${note.severity}`}
-            </Text>
-            <ReasoningMarkdown text={note.text} theme={theme} styles={styles} />
-          </View>;
-        })}</View>;
+        return <AdvisorNotes text={text} agentId={agentId} theme={theme} styles={styles} />;
       }
       const bash = ompBashWait(data.name, detail);
       if (bash) {

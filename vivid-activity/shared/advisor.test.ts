@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAdvisorTool, parseAdvisorNotes } from "./advisor";
+import { advisorPrompt, appendToPrompt, isAdvisorTool, parseAdvisorNotes } from "./advisor";
 
 describe("Advisor notes", () => {
   it("recognizes only the synthetic advisor tool", () => {
@@ -51,5 +51,20 @@ describe("Advisor notes", () => {
     ]);
     expect(parseAdvisorNotes("  \n ")).toEqual([]);
     expect(parseAdvisorNotes("[blocker]")).toEqual([{ severity: "blocker", text: "[blocker]" }]);
+  });
+
+  it("quotes a note as a composer prompt, keeping blank lines inside the quote", () => {
+    expect(advisorPrompt({ severity: "concern", text: "Check it.\n\n```ts\ncode\n```" })).toBe(
+      "Please address this advisor concern:\n\n> Check it.\n>\n> ```ts\n> code\n> ```",
+    );
+    expect(advisorPrompt({ severity: "blocker", advisor: "security", text: "Stop." })).toBe(
+      "Please address this blocker from the security advisor:\n\n> Stop.",
+    );
+  });
+
+  it("appends to an existing draft without replacing it", () => {
+    expect(appendToPrompt("", "note")).toBe("note");
+    expect(appendToPrompt("  \n", "note")).toBe("note");
+    expect(appendToPrompt("Only fix alignment.\n", "note")).toBe("Only fix alignment.\n\nnote");
   });
 });
