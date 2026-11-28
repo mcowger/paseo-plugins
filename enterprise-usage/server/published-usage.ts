@@ -18,6 +18,7 @@ export function publishAccount(account: Account): UsageReport {
     detail("status", "Usage status", account.status),
     detail("stale", "Previous reading", account.stale),
   ];
+  if (account.source !== undefined) details.push(detail("source", "Credential source", account.source));
   if (account.message !== null) details.push(detail("message", "Usage message", account.message));
   if (account.updatedAt !== null) details.push(detail("updated-at", "Measured at", account.updatedAt));
   account.balances.forEach((balance, index) => {
@@ -92,7 +93,7 @@ export function createAccountUsageSource(
       const { accounts } = await reader.read(false);
       return accounts.map((account) => {
         const accountId = hashAccountKey(account.id);
-        return { key: accountId, label: account.label, harness: "OMP", provider, input: { accountId } };
+        return { key: accountId, label: account.label, harness: account.source ?? "OMP", provider, input: { accountId } };
       });
     },
     async fetch(input) {
@@ -116,9 +117,9 @@ export function createOpenRouterUsageSource(
     label: "OpenRouter",
     input: accountInput,
     async discover() {
-      // Discover even an unconfigured account so hosts can display its exact configuration state.
-      await reader.read(false);
-      return [{ key: accountId, label: "API key", input: { accountId } }];
+      // An unconfigured account is not published, so hosts show nothing for it.
+      const state = await reader.read(false);
+      return state.status === "not-configured" ? [] : [{ key: accountId, label: "API key", input: { accountId } }];
     },
     async fetch(input) {
       if (accountInput.parse(input).accountId !== accountId) return {

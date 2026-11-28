@@ -34,7 +34,7 @@ function useOpenRouter(hostId: string) {
         ...publishedUsageOptions(hostId),
         ...(refresh ? { staleTime: 0 } : {}),
       });
-      return report.openrouter ?? { status: "unavailable", reading: null };
+      return report.openrouter ?? { status: "not-configured", reading: null };
     } catch {
       return staleOpenRouter(queryClient.getQueryData<OpenRouterState>(queryKey));
     }
@@ -86,7 +86,7 @@ export function OpenRouterSidebar({ theme, host, openPopover, options }: PluginS
     monthly: { label: "Monthly quota used", value: summary.monthly },
     limit: { label: "Monthly limit", value: summary.limit },
   };
-  if (!selected) return null;
+  if (!selected || state?.status === "not-configured") return null;
   return (
     <Pressable
       accessibilityRole="button"

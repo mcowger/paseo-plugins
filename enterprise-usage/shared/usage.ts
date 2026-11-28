@@ -24,6 +24,7 @@ export const windowSchema = z.object({
 export const accountSchema = z.object({
   id: z.string(),
   label: z.string(),
+  source: z.string().optional(),
   plan: z.string().nullable(),
   status: z.enum(["available", "unavailable", "error"]),
   message: z.string().nullable(),

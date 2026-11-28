@@ -46,6 +46,7 @@ export function createCodexUsageReader() {
     const base: Account = {
       id: login.id,
       label: login.label,
+      source: "OMP",
       plan: null,
       status: "available",
       message: null,
@@ -126,21 +127,7 @@ export function createCodexUsageReader() {
         const message =
           "Could not obtain the Codex credential from OMP. Check OMP sign-in and availability, then refresh.";
         return {
-          accounts: [
-            old
-              ? { ...old, status: "unavailable", message, stale: true }
-              : {
-                  id: "codex",
-                  label: "Codex account",
-                  plan: null,
-                  status: "unavailable",
-                  message,
-                  balances: [],
-                  windows: [],
-                  updatedAt: null,
-                  stale: false,
-                },
-          ],
+          accounts: old ? [{ ...old, source: "OMP", status: "unavailable", message, stale: true }] : [],
         };
       }
       if (disposed) throw new Error("Usage plugin stopped.");

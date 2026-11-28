@@ -22,7 +22,7 @@ import type { SidebarOptions } from "../shared/sidebar";
 import { type Account, type Balance, codexUsageRpc, usageRpc } from "../shared/usage";
 import { meterColor } from "./meter-color";
 import { usageLogos } from "./logos";
-import { hasSelectedProvider, publishedUsageOptions, selectAccounts, useUsagePopover, useUsageTarget } from "./host-usage";
+import { publishedUsageOptions, selectAccounts, useUsagePopover, useUsageTarget } from "./host-usage";
 
 type Theme = PluginSurfaceProps["theme"];
 function Interactive({
@@ -208,40 +208,11 @@ export function ClaudeUsageSidebar({
   options,
 }: PluginSidebarItemProps & { options: SidebarOptions }) {
   const vertical = options.orientation === "vertical";
-  const { query, remote, selectedAccounts } = useUsage(host.id);
+  const { query } = useUsage(host.id);
   const accounts = query.data?.accounts ?? [];
   const Details = useUsagePopover(UsageDetails, host);
   const open = () => openPopover(Details);
-  if (!accounts.length && !hasSelectedProvider("claude", selectedAccounts)) return null;
-  if (!accounts.length) {
-    const status = query.isPending ? "Loading…" : query.isError ? "Unavailable" : remote ? "Not published" : "Sign in";
-    return (
-      <Interactive
-        theme={theme}
-        transparent
-        accessibilityRole="button"
-        accessibilityLabel={`${host.label}: Claude usage: ${status}. Show details`}
-        onPress={open}
-        style={{
-          minHeight: 32,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
-          flexDirection: vertical ? "column" : "row",
-          alignItems: "center",
-          gap: 6,
-          borderRadius: 6,
-        }}
-      >
-        <Image
-          source={{ uri: usageLogos.claude }}
-          style={{ width: 14, height: 14, tintColor: theme.colors.foregroundMuted }}
-        />
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, flexShrink: 1 }}>
-          {status}
-        </Text>
-      </Interactive>
-    );
-  }
+  if (!accounts.length) return null;
   return (
     <View style={{ gap: 4, minWidth: 0 }}>
       {accounts.map((account) => {
@@ -371,7 +342,7 @@ function UsageDetails({ theme, host, layout }: PluginPopoverProps) {
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 20 }}>
             {remote
               ? `Claude usage is not published by ${host.label}. Check that Enterprise Usage is installed and enabled on that host.`
-              : `Sign in to Anthropic in OMP on ${host.label}, then refresh to load account usage.`}
+              : `Sign in to Anthropic in OMP or Claude Code on ${host.label}, then refresh to load account usage.`}
           </Text>
         ) : null}
         {accounts.map((account, index) => (
@@ -414,6 +385,11 @@ function AccountDetails({
         >
           {account.label}
         </Text>
+        {account.source ? (
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+            {`Source: ${account.source}`}
+          </Text>
+        ) : null}
         {account.plan ? (
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
             {account.plan.charAt(0).toUpperCase() + account.plan.slice(1)}
@@ -687,6 +663,11 @@ function CodexUsageDetails({ theme, host, layout }: PluginPopoverProps) {
               >
                 {account.label}
               </Text>
+              {account.source ? (
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+                  {`Source: ${account.source}`}
+                </Text>
+              ) : null}
               {account.plan ? (
                 <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
                   {account.plan.charAt(0).toUpperCase() + account.plan.slice(1)}
@@ -834,42 +815,13 @@ export function CodexUsageSidebar({
   options,
 }: PluginSidebarItemProps & { options: SidebarOptions }) {
   const vertical = options.orientation === "vertical";
-  const { query, remote, selectedAccounts } = useCodexUsage(host.id);
+  const { query } = useCodexUsage(host.id);
   const settings = useSettings(displayPreferences);
   const displayAs = settings.status === "ready" ? settings.values.displayAs : "used";
   const accounts = query.data?.accounts ?? [];
   const Details = useUsagePopover(CodexUsageDetails, host);
   const open = () => openPopover(Details);
-  if (!accounts.length && !hasSelectedProvider("codex", selectedAccounts)) return null;
-  if (!accounts.length) {
-    const status = query.isPending ? "Loading…" : query.isError ? "Unavailable" : remote ? "Not published" : "Sign in";
-    return (
-      <Interactive
-        theme={theme}
-        transparent
-        accessibilityRole="button"
-        accessibilityLabel={`${host.label}: Codex usage: ${status}. Show details`}
-        onPress={open}
-        style={{
-          minHeight: 32,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
-          flexDirection: vertical ? "column" : "row",
-          alignItems: "center",
-          gap: 6,
-          borderRadius: 6,
-        }}
-      >
-        <Image
-          source={{ uri: usageLogos.codex }}
-          style={{ width: 14, height: 14, tintColor: theme.colors.foregroundMuted }}
-        />
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, flexShrink: 1 }}>
-          {status}
-        </Text>
-      </Interactive>
-    );
-  }
+  if (!accounts.length) return null;
   return (
     <View style={{ gap: 4, minWidth: 0 }}>
       {accounts.map((account) => {

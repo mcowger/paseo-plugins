@@ -1,11 +1,15 @@
+import { readClaudeCodeCredentials } from "./claude-code-credentials";
 import type { Account, Balance, Window } from "../shared/usage";
 import { ompToken } from "./omp-token";
 
 const endpoint = "https://api.anthropic.com/api/oauth/usage";
 interface Credentials {
-  accessToken: string;
+  id: string;
+  source: string;
   label: string;
   plan: string | null;
+  accessToken: string | null;
+  problem: string | null;
 }
 interface Cached {
   account: Account;
@@ -30,8 +34,45 @@ function date(value: unknown): string | null {
   const d = new Date(value);
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 }
-async function discoverCredentials(): Promise<Credentials> {
-  return { accessToken: await ompToken("anthropic"), label: "Claude account", plan: null };
+async function discoverCredentials(hasPreviousReading: (id: string) => boolean): Promise<Credentials[]> {
+  const found: Credentials[] = [];
+  try {
+    found.push({
+      id: "claude",
+      source: "OMP",
+      label: "Claude account",
+      plan: null,
+      accessToken: await ompToken("anthropic"),
+      problem: null,
+    });
+  } catch {
+    // Without a login there is no account; a failure after a successful reading keeps it, stale.
+    if (hasPreviousReading("claude"))
+      found.push({
+        id: "claude",
+        source: "OMP",
+        label: "Claude account",
+        plan: null,
+        accessToken: null,
+        problem:
+          "Could not obtain the Anthropic credential from OMP. Check OMP sign-in and availability, then refresh.",
+      });
+  }
+  const code = await readClaudeCodeCredentials();
+  if (code) {
+    const expired = code.expiresAt !== null && code.expiresAt <= Date.now();
+    found.push({
+      id: "claude-code",
+      source: "Claude Code",
+      label: "Claude account",
+      plan: code.subscriptionType,
+      accessToken: expired ? null : code.accessToken,
+      problem: expired
+        ? "Claude Code's login has expired. Use Claude Code to refresh it, then refresh here."
+        : null,
+    });
+  }
+  return found;
 }
 function makeWindows(raw: Record<string, unknown>): Window[] {
   const output: Window[] = [];
@@ -103,11 +144,13 @@ export function createUsageReader() {
   const pending = new Map<string, Promise<Account>>();
   const controllers = new Set<AbortController>();
   let disposed = false;
-  async function fetchAccount(credentials: Credentials, id: string): Promise<Account> {
+  async function fetchAccount(credentials: Credentials): Promise<Account> {
+    const { id, source } = credentials;
     const previous = cache.get(id);
     const base: Account = {
       id,
       label: credentials.label,
+      source,
       plan: credentials.plan,
       status: "available",
       message: null,
@@ -116,62 +159,67 @@ export function createUsageReader() {
       updatedAt: null,
       stale: false,
     };
-    const controller = new AbortController();
-    controllers.add(controller);
-    const timeout = setTimeout(() => controller.abort(), 15_000);
     let result: Account;
-    try {
-      const response = await fetch(endpoint, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${credentials.accessToken}`,
-          Accept: "application/json",
-          "anthropic-beta": "oauth-2025-04-20",
-        },
-        signal: controller.signal,
-        redirect: "error",
-      });
-      if (response.status === 401 || response.status === 403)
-        result = {
-          ...base,
-          status: "unavailable",
-          message: "OMP's Anthropic login was rejected. Sign in to Anthropic in OMP, then refresh.",
-        };
-      else if (!response.ok)
+    if (credentials.accessToken === null) {
+      result = { ...base, status: "unavailable", message: credentials.problem };
+    } else {
+      const controller = new AbortController();
+      controllers.add(controller);
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      try {
+        const response = await fetch(endpoint, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${credentials.accessToken}`,
+            Accept: "application/json",
+            "anthropic-beta": "oauth-2025-04-20",
+          },
+          signal: controller.signal,
+          redirect: "error",
+        });
+        if (response.status === 401 || response.status === 403)
+          result = {
+            ...base,
+            status: "unavailable",
+            message: `${source}'s Anthropic login was rejected. Sign in to Anthropic in ${source}, then refresh.`,
+          };
+        else if (!response.ok)
+          result = {
+            ...base,
+            status: "error",
+            message:
+              response.status === 429
+                ? "Anthropic rate limited this request. Try again shortly."
+                : `Claude usage API returned HTTP ${response.status}.`,
+          };
+        else {
+          const payload: unknown = await response.json();
+          const parsed = parseUsage(payload);
+          result = {
+            ...base,
+            ...parsed,
+            plan: parsed.plan ?? base.plan,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+      } catch {
         result = {
           ...base,
           status: "error",
-          message:
-            response.status === 429
-              ? "Anthropic rate limited this request. Try again shortly."
-              : `Claude usage API returned HTTP ${response.status}.`,
+          message: controller.signal.aborted
+            ? "Claude usage request timed out."
+            : "Could not fetch Claude usage. Try refreshing shortly.",
         };
-      else {
-        const payload: unknown = await response.json();
-        const parsed = parseUsage(payload);
-        result = {
-          ...base,
-          ...parsed,
-          plan: parsed.plan ?? base.plan,
-          updatedAt: new Date().toISOString(),
-        };
+      } finally {
+        clearTimeout(timeout);
+        controllers.delete(controller);
       }
-    } catch {
-      result = {
-        ...base,
-        status: "error",
-        message: controller.signal.aborted
-          ? "Claude usage request timed out."
-          : "Could not fetch Claude usage. Try refreshing shortly.",
-      };
-    } finally {
-      clearTimeout(timeout);
-      controllers.delete(controller);
     }
     if (result.status !== "available" && previous?.account.updatedAt)
       result = {
         ...previous.account,
         label: credentials.label,
+        source,
         status: result.status,
         message: result.message,
         stale: true,
@@ -182,44 +230,31 @@ export function createUsageReader() {
   return {
     async read(refresh: boolean): Promise<{ accounts: Account[] }> {
       if (disposed) throw new Error("Usage plugin stopped.");
-      let credentials: Credentials;
-      try {
-        credentials = await discoverCredentials();
-      } catch {
-        const old = [...cache.values()].find(({ account }) => account.updatedAt)?.account;
-        const message =
-          "Could not obtain the Anthropic credential from OMP. Check OMP sign-in and availability, then refresh.";
-        return {
-          accounts: [
-            old
-              ? { ...old, status: "unavailable", message, stale: true }
-              : {
-                  id: "claude",
-                  label: "Claude account",
-                  plan: null,
-                  status: "unavailable",
-                  message,
-                  balances: [],
-                  windows: [],
-                  updatedAt: null,
-                  stale: false,
-                },
-          ],
-        };
-      }
-      const id = "claude";
-      const running = pending.get(id);
-      if (running) return { accounts: [await running] };
-      const cached = cache.get(id);
-      if (cached && Date.now() - cached.attemptedAt < (refresh ? 30_000 : 120_000))
-        return { accounts: [cached.account] };
-      const task = fetchAccount(credentials, id);
-      pending.set(id, task);
-      try {
-        return { accounts: [await task] };
-      } finally {
-        if (pending.get(id) === task) pending.delete(id);
-      }
+      const credentials = await discoverCredentials((id) => Boolean(cache.get(id)?.account.updatedAt));
+      if (disposed) throw new Error("Usage plugin stopped.");
+      const present = new Set(credentials.map(({ id }) => id));
+      for (const key of cache.keys()) if (!present.has(key)) cache.delete(key);
+      const accounts = await Promise.all(
+        credentials.map(async (entry) => {
+          const running = pending.get(entry.id);
+          if (running) return running;
+          const cached = cache.get(entry.id);
+          if (
+            entry.accessToken !== null &&
+            cached &&
+            Date.now() - cached.attemptedAt < (refresh ? 30_000 : 120_000)
+          )
+            return cached.account;
+          const task = fetchAccount(entry);
+          pending.set(entry.id, task);
+          try {
+            return await task;
+          } finally {
+            if (pending.get(entry.id) === task) pending.delete(entry.id);
+          }
+        }),
+      );
+      return { accounts };
     },
     dispose() {
       disposed = true;

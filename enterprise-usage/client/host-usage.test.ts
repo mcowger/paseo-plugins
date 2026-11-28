@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountSelectionKey } from "../shared/published-usage";
 import type { Account } from "../shared/usage";
-import { hasSelectedProvider, publishedUsageOptions, selectAccounts } from "./host-usage";
+import { publishedUsageOptions, selectAccounts } from "./host-usage";
 
 const { getClient, listUsage } = vi.hoisted(() => ({
   getClient: vi.fn(),
@@ -78,9 +78,5 @@ describe("per-host account presentation", () => {
     expect(selectAccounts(accounts, "claude", selected)).toEqual([accounts[1]]);
     expect(selectAccounts(accounts, "codex", selected)).toEqual([]);
     expect(accounts).toHaveLength(2);
-    expect(hasSelectedProvider("claude", selected)).toBe(true);
-    expect(hasSelectedProvider("codex", selected)).toBe(false);
-    expect(hasSelectedProvider("claude", [])).toBe(false);
-    expect(hasSelectedProvider("claude")).toBe(true);
   });
 });

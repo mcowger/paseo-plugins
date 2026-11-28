@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readClaudeCodeCredentials } from "./claude-code-credentials";
 import { ompToken } from "./omp-token";
 import { createUsageReader } from "./usage";
 
 vi.mock("./omp-token", () => ({ ompToken: vi.fn() }));
+vi.mock("./claude-code-credentials", () => ({ readClaudeCodeCredentials: vi.fn() }));
 beforeEach(() => {
   vi.mocked(ompToken).mockResolvedValue("test-token");
+  vi.mocked(readClaudeCodeCredentials).mockResolvedValue(null);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -13,6 +16,61 @@ afterEach(() => {
 });
 
 describe("Claude Enterprise usage", () => {
+  it("reports OMP and Claude Code accounts separately, each with its source", async () => {
+    vi.mocked(readClaudeCodeCredentials).mockResolvedValue({
+      accessToken: "code-token",
+      expiresAt: null,
+      subscriptionType: "max",
+    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ five_hour: { utilization: 10 } }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const reader = createUsageReader();
+    try {
+      const { accounts } = await reader.read(false);
+      expect(accounts.map(({ id, source }) => ({ id, source }))).toEqual([
+        { id: "claude", source: "OMP" },
+        { id: "claude-code", source: "Claude Code" },
+      ]);
+      expect(accounts[1]?.plan).toBe("max");
+      const tokens = fetchMock.mock.calls.map(([, init]) => init.headers.Authorization);
+      expect(tokens).toEqual(["Bearer test-token", "Bearer code-token"]);
+    } finally {
+      reader.dispose();
+    }
+  });
+
+  it("reports an expired Claude Code login without calling the API", async () => {
+    vi.mocked(ompToken).mockRejectedValue(new Error("no login"));
+    vi.mocked(readClaudeCodeCredentials).mockResolvedValue({
+      accessToken: "code-token",
+      expiresAt: Date.now() - 1000,
+      subscriptionType: null,
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const reader = createUsageReader();
+    try {
+      const { accounts } = await reader.read(false);
+      expect(accounts).toHaveLength(1);
+      expect(accounts[0]).toMatchObject({ id: "claude-code", status: "unavailable" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      reader.dispose();
+    }
+  });
+
+  it("reports no account when neither source has a login", async () => {
+    vi.mocked(ompToken).mockRejectedValue(new Error("no login"));
+    const reader = createUsageReader();
+    try {
+      expect((await reader.read(false)).accounts).toEqual([]);
+    } finally {
+      reader.dispose();
+    }
+  });
+
   it("reports a spend-only account in dollars without inventing quota windows", async () => {
     vi.stubGlobal(
       "fetch",

@@ -39,10 +39,6 @@ export function selectAccounts(accounts: Account[], provider: "claude" | "codex"
   return selected === undefined ? accounts : accounts.filter((account) => selected.includes(accountSelectionKey(provider, account.id)));
 }
 
-export function hasSelectedProvider(provider: "claude" | "codex", selected?: readonly string[]) {
-  return selected === undefined || selected.some((key) => key.startsWith(`[${JSON.stringify(provider)},`));
-}
-
 // Popovers are rendered by the host outside the sidebar's React context tree.
 export function useUsagePopover(Content: ComponentType<PluginPopoverProps>, host: PluginPopoverProps["host"]) {
   const target = useUsageTarget(host.id);

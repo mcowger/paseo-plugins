@@ -155,12 +155,26 @@ describe("host-local usage sources", () => {
   });
 
   it("publishes the host OpenRouter state without exposing its configuration", async () => {
-    const state: OpenRouterState = { status: "not-configured", reading: null };
+    const state: OpenRouterState = { status: "unavailable", reading: null };
     const source = createOpenRouterUsageSource({ read: async () => state });
     const found = await source.discover({ kind: "global" });
     expect(found[0]?.key).toMatch(/^[a-f0-9]{64}$/);
     expect(accountSelectionKey("openrouter", openRouterAccountId)).toBe('["openrouter","api-key"]');
     expect(decodePublishedUsage([transport(source.id, await source.fetch(found[0]!.input))]).openrouter).toEqual(state);
     expect((await source.fetch({ accountId: "0".repeat(64) })).status).toBe("unavailable");
+  });
+
+  it("publishes nothing for an unconfigured OpenRouter key", async () => {
+    const source = createOpenRouterUsageSource({ read: async () => ({ status: "not-configured", reading: null }) });
+    expect(await source.discover({ kind: "global" })).toEqual([]);
+  });
+
+  it("roundtrips the credential source and names it as the harness", async () => {
+    const read = async () => ({ accounts: [{ ...account, source: "Claude Code" }] });
+    const source = createAccountUsageSource("claude", { read });
+    const found = await source.discover({ kind: "global" });
+    expect(found[0]?.harness).toBe("Claude Code");
+    const decoded = decodePublishedUsage([transport(source.id, await source.fetch(found[0]!.input))]);
+    expect(decoded.claude[0]?.source).toBe("Claude Code");
   });
 });

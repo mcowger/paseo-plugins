@@ -44,8 +44,8 @@ function HostAccounts({ host, theme, choice }: { host: PluginHostSummary; theme:
   if (host.status !== "online") return <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, paddingLeft: 20 }}>Reconnect this host to choose accounts.</Text>;
   const usage = query.data;
   const accounts = usage ? [
-    ...usage.claude.map((account) => ({ key: accountSelectionKey("claude", account.id), label: `Claude · ${account.label}` })),
-    ...usage.codex.map((account) => ({ key: accountSelectionKey("codex", account.id), label: `Codex · ${account.label}` })),
+    ...usage.claude.map((account) => ({ key: accountSelectionKey("claude", account.id), label: `Claude · ${account.label}${account.source ? ` (${account.source})` : ""}` })),
+    ...usage.codex.map((account) => ({ key: accountSelectionKey("codex", account.id), label: `Codex · ${account.label}${account.source ? ` (${account.source})` : ""}` })),
     ...(usage.openrouter ? [{ key: accountSelectionKey("openrouter", openRouterAccountId), label: "OpenRouter · API key" }] : []),
   ] : [];
   const selected = settings.values.accounts[host.serverId] ?? accounts.map((account) => account.key);

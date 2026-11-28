@@ -84,6 +84,7 @@ function decodeAccount(provider: PublishedProvider): Account {
   return accountSchema.parse({
     id: fields.required("account-id"),
     label: fields.required("account-label"),
+    source: fields.optional("source") ?? undefined,
     plan: provider.planLabel,
     status: fields.required("status"),
     message: fields.optional("message"),

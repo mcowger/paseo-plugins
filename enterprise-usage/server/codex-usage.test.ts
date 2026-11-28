@@ -131,6 +131,15 @@ describe("Codex Enterprise usage", () => {
       reader.dispose();
     }
   });
+  it("reports no account when no Codex login exists", async () => {
+    vi.mocked(ompToken).mockRejectedValue(new Error("no login"));
+    const reader = createCodexUsageReader();
+    try {
+      expect((await reader.read(false)).accounts).toEqual([]);
+    } finally {
+      reader.dispose();
+    }
+  });
   it("preserves the last reading when OMP credential retrieval fails", async () => {
     vi.stubGlobal(
       "fetch",
