@@ -1,0 +1,61 @@
+import { type PluginHostProps, type PluginHostSummary, useHosts, useSettings } from "@getpaseo/plugin/client";
+import type { ReactNode } from "react";
+import { Pressable, Text, View } from "react-native";
+import { hostPreferences } from "../shared/hosts";
+import { accountSelectionKey, openRouterAccountId } from "../shared/published-usage";
+import { useHostUsage } from "./host-usage";
+
+type Choice = (label: string, selected: boolean, onPress: () => void, radio?: boolean, disabled?: boolean) => ReactNode;
+
+export function HostSelection({ host, theme, choice }: Pick<PluginHostProps, "host" | "theme"> & { choice: Choice }) {
+  const hosts = useHosts();
+  const settings = useSettings(hostPreferences);
+  if (settings.status !== "ready") {
+    return <View style={{ gap: 4 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{settings.status === "loading" ? "Loading host choices…" : settings.error}</Text>
+      {settings.status !== "loading" ? <Pressable accessibilityRole="button" disabled={settings.saving} onPress={() => void settings.reload()} style={{ minHeight: 44, justifyContent: "center" }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>Reload host choices</Text>
+      </Pressable> : null}
+      {settings.status === "invalid" ? <Pressable accessibilityRole="button" disabled={settings.saving} onPress={() => void settings.reset()} style={{ minHeight: 44, justifyContent: "center" }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>Reset host choices</Text>
+      </Pressable> : null}
+    </View>;
+  }
+  const selected = settings.values.hostIds ?? [host.id];
+  const available: readonly PluginHostSummary[] = hosts.some((item) => item.serverId === host.id)
+    ? hosts : [{ serverId: host.id, label: host.label, status: "online" }, ...hosts];
+  const listed = [...available, ...selected.filter((id) => !available.some((item) => item.serverId === id)).map((serverId) => ({ serverId, label: serverId, status: "offline" as const }))];
+  return <View style={{ gap: 4 }}>
+    <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>Hosts and accounts</Text>
+    {listed.map((item) => <View key={item.serverId}>
+      {choice(`${item.label}${item.status === "online" ? "" : ` (${item.status})`}`, selected.includes(item.serverId), () => {
+        void settings.save({ ...settings.values, hostIds: selected.includes(item.serverId) ? selected.filter((id) => id !== item.serverId) : [...selected, item.serverId] }, settings.revision);
+      }, false, settings.saving)}
+      {selected.includes(item.serverId) ? <HostAccounts host={item} theme={theme} choice={choice} /> : null}
+    </View>)}
+    {settings.saveError ? <Text accessibilityRole="alert" style={{ color: theme.colors.statusWarning, fontSize: 12 }}>{settings.saveError}</Text> : null}
+  </View>;
+}
+
+function HostAccounts({ host, theme, choice }: { host: PluginHostSummary; theme: PluginHostProps["theme"]; choice: Choice }) {
+  const settings = useSettings(hostPreferences);
+  const query = useHostUsage(host.serverId, host.status === "online");
+  if (settings.status !== "ready") return null;
+  if (host.status !== "online") return <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, paddingLeft: 20 }}>Reconnect this host to choose accounts.</Text>;
+  const usage = query.data;
+  const accounts = usage ? [
+    ...usage.claude.map((account) => ({ key: accountSelectionKey("claude", account.id), label: `Claude · ${account.label}` })),
+    ...usage.codex.map((account) => ({ key: accountSelectionKey("codex", account.id), label: `Codex · ${account.label}` })),
+    ...(usage.openrouter ? [{ key: accountSelectionKey("openrouter", openRouterAccountId), label: "OpenRouter · API key" }] : []),
+  ] : [];
+  const selected = settings.values.accounts[host.serverId] ?? accounts.map((account) => account.key);
+  return <View style={{ paddingLeft: 20, gap: 4 }}>
+    {query.isError ? <Text accessibilityRole="alert" style={{ color: theme.colors.statusWarning, fontSize: 12 }}>{query.error.message}</Text> : null}
+    {query.isPending ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>Loading accounts…</Text> : null}
+    {!query.isPending && !query.isError && accounts.length === 0 ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>No published accounts. Install this version of Enterprise Usage on the host and enable Paseo usage reporting.</Text> : null}
+    {accounts.map((account) => <View key={account.key}>{choice(account.label, selected.includes(account.key), () => {
+      const next = selected.includes(account.key) ? selected.filter((key) => key !== account.key) : [...selected, account.key];
+      void settings.save({ ...settings.values, accounts: { ...settings.values.accounts, [host.serverId]: next } }, settings.revision);
+    }, false, settings.saving)}</View>)}
+  </View>;
+}

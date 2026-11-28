@@ -10,6 +10,7 @@ when contributing changes.
 
 ## Plugins in this repository
 
+- [Enterprise usage](./enterprise-usage/README.md): configurable, multi-host Claude, Codex, and OpenRouter meters. Requires Paseo 0.18.1 or later.
 - [Colorful agent activity](./colorful-agent-activity/README.md)
 - [Vivid Activity](./vivid-activity/README.md): a separate fork with folding, timing, and OMP tool views. Use it instead of Colorful Agent Activity, not alongside it.
 - [Paseo Worktrunk](./paseo-worktrunk/README.md): experimental Worktrunk placement and setup hooks.
@@ -24,8 +25,8 @@ when contributing changes.
 
 ## Sigma plugins
 
-Enterprise usage and poly-repo workspaces now live in the separate
-`~/sigma/sigma-paseo-plugins` repository.
+Poly-repo workspaces lives in the separate
+`~/sigma/uncommon/sigma-paseo-plugins` repository.
 
 ## Continuing development through PlexusPi
 
