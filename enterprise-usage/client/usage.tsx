@@ -201,6 +201,8 @@ function Meter({
   usedPct = value,
   vertical = false,
   meterHeight = 56,
+  second = null,
+  secondUsedPct = second,
 }: {
   value: number | null;
   theme: Theme;
@@ -209,30 +211,65 @@ function Meter({
   usedPct?: number | null;
   vertical?: boolean;
   meterHeight?: number;
+  second?: number | null;
+  secondUsedPct?: number | null;
 }) {
   if (value === null) return null;
   const clamped = Math.max(0, Math.min(100, value));
+  const lane = (pct: number, used: number | null, key: string) => {
+    const fill = Math.max(0, Math.min(100, pct));
+    return (
+      <View
+        key={key}
+        style={{
+          flex: 1,
+          justifyContent: vertical ? "flex-end" : undefined,
+          backgroundColor: theme.colors.border,
+        }}
+      >
+        <View
+          style={{
+            height: vertical ? `${fill}%` : "100%",
+            width: vertical ? "100%" : `${fill}%`,
+            backgroundColor: meterColor(theme, used),
+          }}
+        />
+      </View>
+    );
+  };
+  const dual = second !== null;
   return (
     <View
       accessibilityRole="progressbar"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: clamped, text: percent(value) }}
+      accessibilityValue={{
+        min: 0,
+        max: 100,
+        now: clamped,
+        text: dual ? `${percent(value)}, ${percent(second)}` : percent(value),
+      }}
       style={{
-        height: vertical ? meterHeight : quiet ? 6 : 4,
-        width: vertical ? 8 : undefined,
-        justifyContent: vertical ? "flex-end" : undefined,
+        height: vertical ? meterHeight : dual ? 8 : quiet ? 6 : 4,
+        width: vertical ? (dual ? 10 : 8) : undefined,
+        flexDirection: vertical && dual ? "row" : "column",
+        justifyContent: vertical && !dual ? "flex-end" : undefined,
+        gap: dual ? 2 : 0,
         borderRadius: 3,
-        backgroundColor: theme.colors.border,
+        backgroundColor: dual ? "transparent" : theme.colors.border,
         overflow: "hidden",
       }}
     >
-      <View
-        style={{
-          height: vertical ? `${clamped}%` : "100%",
-          width: vertical ? "100%" : `${clamped}%`,
-          backgroundColor: meterColor(theme, usedPct),
-        }}
-      />
+      {dual ? (
+        [lane(value, usedPct, "primary"), lane(second, secondUsedPct, "second")]
+      ) : (
+        <View
+          style={{
+            height: vertical ? `${clamped}%` : "100%",
+            width: vertical ? "100%" : `${clamped}%`,
+            backgroundColor: meterColor(theme, usedPct),
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -261,6 +298,12 @@ export function ClaudeUsageSidebar({
     <View style={{ gap: 4, minWidth: 0 }}>
       {accounts.map((account) => {
         const item = summary(account);
+        const week =
+          item && !item.balance
+            ? account.windows.find((entry) => entry.id === "seven-day")
+            : undefined;
+        const session = account.windows.find((entry) => entry.id === "five-hour");
+        const second = week && session && item?.label === session.label ? week.usedPct : null;
         const status = sidebarStatus(account, query.isError);
         return (
           <Interactive
@@ -301,6 +344,7 @@ export function ClaudeUsageSidebar({
                   quiet
                   vertical={vertical}
                   meterHeight={options.meterHeight}
+                  second={second}
                 />
               </View>
             ) : null}
@@ -315,7 +359,7 @@ export function ClaudeUsageSidebar({
                 }}
               >
                 {item?.value !== null && item?.value !== undefined
-                  ? percent(item.value)
+                  ? `${percent(item.value)}${second !== null ? ` · ${percent(second)}` : ""}`
                   : item?.balance
                     ? amount(item.balance.remaining)
                     : (status ?? "Not reported")}
@@ -890,6 +934,17 @@ export function CodexUsageSidebar({
             : displayAs === "used"
               ? item.value
               : Math.max(0, 100 - item.value);
+        const session = account.windows.find((entry) => entry.id === "five_hour");
+        const weekly =
+          item && !item.balance && session?.label === item.label
+            ? account.windows.find((entry) => entry.id === "weekly")
+            : undefined;
+        const second =
+          weekly?.usedPct == null
+            ? null
+            : displayAs === "used"
+              ? weekly.usedPct
+              : Math.max(0, 100 - weekly.usedPct);
         const status = sidebarStatus(account, query.isError);
         const money = item?.balance?.unit === "usd";
         const fallbackValue = item?.balance
@@ -942,6 +997,8 @@ export function CodexUsageSidebar({
                   vertical={vertical}
                   meterHeight={options.meterHeight}
                   usedPct={item?.value ?? null}
+                  second={second}
+                  secondUsedPct={weekly?.usedPct ?? null}
                 />
               </View>
             ) : null}
@@ -955,7 +1012,9 @@ export function CodexUsageSidebar({
                   flexShrink: 1,
                 }}
               >
-                {value !== null && item ? codexPercent(item.value, displayAs) : fallback}
+                {value !== null && item
+                  ? `${codexPercent(item.value, displayAs)}${second !== null ? ` · ${codexPercent(weekly?.usedPct ?? null, displayAs)}` : ""}`
+                  : fallback}
                 {item?.balance?.id !== "spend" &&
                 item?.balance?.unit === "credits" &&
                 (value !== null || fallbackValue !== null) ? (
