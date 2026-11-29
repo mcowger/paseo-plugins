@@ -13,7 +13,8 @@
     "@getpaseo/protocol"
   ],
   "pluginVersions": {
-    "enterprise-usage": "0.18.1"
+    "enterprise-usage": "0.18.1",
+    "worktrunk-fresh": "0.18.0"
   },
   "plugins": [
     "enterprise-usage",
@@ -23,6 +24,7 @@
     "plexuspi",
     "plexus-activity",
     "paseo-worktrunk",
-    "paseo-turn-speed"
+    "paseo-turn-speed",
+    "worktrunk-fresh"
   ]
 }

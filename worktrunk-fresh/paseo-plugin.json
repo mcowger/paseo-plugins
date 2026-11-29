@@ -1,0 +1,6 @@
+{
+  "id": "worktrunk-fresh",
+  "name": "Worktrunk Fresh",
+  "description": "Create Paseo worktrees through Worktrunk (wt), choosing latest, remote, or local base refs.",
+  "requirements": { "paseo": ">=0.18.0" }
+}

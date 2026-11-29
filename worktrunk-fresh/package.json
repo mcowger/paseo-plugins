@@ -1,0 +1,27 @@
+{
+  "name": "worktrunk-fresh",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Worktrunk-backed Paseo worktrees with latest/remote/local base selection",
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@getpaseo/client": "0.18.0",
+    "@getpaseo/plugin": "0.18.0",
+    "@getpaseo/protocol": "0.18.0",
+    "@types/node": "^20.9.0",
+    "@types/react": "~19.2.0",
+    "esbuild": "^0.25.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.6",
+    "zod": "^4.4.3"
+  }
+}
