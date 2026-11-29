@@ -13,7 +13,6 @@ when contributing changes.
 - [Enterprise usage](./enterprise-usage/README.md): configurable, multi-host Claude, Codex, and OpenRouter meters. Requires Paseo 0.18.1 or later.
 - [Vivid Activity](./vivid-activity/README.md): folding, timing, and OMP tool views.
 - [Turn speed](./paseo-turn-speed/README.md): upstream fork with a minimal numeric composer pill.
-- [Paseo Worktrunk](./paseo-worktrunk/README.md): experimental Worktrunk placement and setup hooks.
 - [Plexus activity](./plexus-activity/README.md): live Plexus request activity in the Explorer dock,
   fed by Plexus's SSE event stream and scoped optionally to one API key.
 - [Skill picker](./skill-picker/README.md)
