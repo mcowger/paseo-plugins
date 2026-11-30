@@ -4,5 +4,11 @@
       "npm ci",
       "npm run sdk:install"
     ]
+  },
+  "scripts": {
+    "frp-dummy": {
+      "type": "service",
+      "command": "node frp-tunnel/dev/dummy-server.mjs"
+    }
   }
 }
