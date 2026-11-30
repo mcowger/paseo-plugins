@@ -1,0 +1,23 @@
+{
+  "name": "frp-tunnel",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Paseo tunnel provider backed by a self-hosted frp server",
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@getpaseo/client": "0.18.2",
+    "@getpaseo/plugin": "0.18.2",
+    "@getpaseo/protocol": "0.18.2",
+    "@types/node": "^20.9.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.6",
+    "zod": "^4.4.3"
+  }
+}

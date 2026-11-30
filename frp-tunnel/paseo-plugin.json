@@ -1,0 +1,6 @@
+{
+  "id": "frp-tunnel",
+  "name": "frp tunnel",
+  "description": "Expose local HTTP targets through a self-hosted frp server.",
+  "requirements": { "paseo": ">=0.18.2" }
+}

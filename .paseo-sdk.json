@@ -14,7 +14,8 @@
   ],
   "pluginVersions": {
     "enterprise-usage": "0.18.1",
-    "worktrunk-fresh": "0.18.0"
+    "worktrunk-fresh": "0.18.0",
+    "frp-tunnel": "0.18.2"
   },
   "plugins": [
     "enterprise-usage",
@@ -24,6 +25,7 @@
     "plexuspi",
     "plexus-activity",
     "paseo-turn-speed",
-    "worktrunk-fresh"
+    "worktrunk-fresh",
+    "frp-tunnel"
   ]
 }

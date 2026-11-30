@@ -17,6 +17,7 @@ when contributing changes.
   fed by Plexus's SSE event stream and scoped optionally to one API key.
 - [Skill picker](./skill-picker/README.md)
 - [Super tasks](./super-tasks/README.md)
+- [frp tunnel](./frp-tunnel/README.md): tunnel provider exposing local HTTP targets through a self-hosted frp server. Requires Paseo 0.18.2 or later.
 - [PlexusPi](./plexuspi/README.md): Pi subprocess provider with native child views,
   durable history, and Plexus-discovered context/service-tier controls. It requires
   the `plexus-pi` Pi extension, which is installed in Pi rather than shipped as a
