@@ -28,3 +28,7 @@ export function execCommand(
     });
   });
 }
+
+export function defineRpc<T>(definition: T): T {
+  return definition;
+}

@@ -8,6 +8,7 @@ import {
   newProxyConfig,
   publicUrl,
 } from "../server/frp.js";
+import { draftFromSettings, settingsFromDraft } from "../shared/draft.js";
 import type { FrpSettings } from "../shared/settings.js";
 
 const SETTINGS = { serverAddr: "frp.example.com", subdomainHost: "t.example.com" };
@@ -148,5 +149,36 @@ describe("frp provider", () => {
         signal: new AbortController().signal,
       } as never),
     ).rejects.toThrow(/not configured/);
+  });
+});
+
+describe("settings draft", () => {
+  it("omits blank fields and parses ports", () => {
+    const result = settingsFromDraft({
+      ...draftFromSettings({}),
+      serverAddr: " frp.example.com ",
+      serverPort: "7001",
+    });
+    expect(result).toEqual({
+      values: { publicScheme: "https", serverAddr: "frp.example.com", serverPort: 7001 },
+    });
+  });
+
+  it("rejects invalid ports", () => {
+    expect(
+      settingsFromDraft({ ...draftFromSettings({}), serverPort: "abc", publicPort: "70000" }),
+    ).toEqual({
+      errors: { serverPort: expect.any(String), publicPort: expect.any(String) },
+    });
+  });
+
+  it("round-trips saved settings", () => {
+    const values = {
+      serverAddr: "a",
+      authToken: "t",
+      publicScheme: "http" as const,
+      publicPort: 8080,
+    };
+    expect(settingsFromDraft(draftFromSettings(values))).toEqual({ values });
   });
 });

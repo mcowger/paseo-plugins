@@ -16,6 +16,11 @@ export const frpSettings = defineSettings({
     authToken: z.string().min(1).optional(),
     /** frps `subdomainHost`; each exposure is served at `<random>.<subdomainHost>`. */
     subdomainHost: z.string().trim().min(1).optional(),
+    /**
+     * Hostname label for each exposure, e.g. `{project}-{branch}`. Variables: project, branch,
+     * worktree, service, random. Unset: a random `paseo-<hex>` label.
+     */
+    subdomainTemplate: z.string().trim().min(1).optional(),
     /** Scheme of the public URL. Use `https` when TLS terminates in front of frps. */
     publicScheme: z.enum(["https", "http"]).optional(),
     /** Public port, only when it differs from the scheme default (frps `vhostHTTPPort`). */

@@ -11,6 +11,7 @@ import {
   terminateProcess,
 } from "@getpaseo/plugin/server";
 import { DEFAULT_SERVER_PORT, type FrpSettings } from "../shared/settings.js";
+import { sanitizeLabel } from "../shared/template.js";
 
 const FRP_INSTALL_URL = "https://github.com/fatedier/frp/releases";
 const FRP_DOCS_URL = "https://gofrp.org/en/docs/";
@@ -56,8 +57,9 @@ function isNotFoundError(error: unknown): boolean {
 }
 
 export function newProxyConfig(target: TunnelTarget): FrpProxyConfig {
-  // Random and unguessable: the public URL is the only thing protecting the exposed service.
-  const subdomain = `${SUBDOMAIN_PREFIX}${randomBytes(8).toString("hex")}`;
+  // Without a slug the label is random and unguessable: the URL is all that protects the service.
+  const subdomain =
+    sanitizeLabel(target.slug ?? "") || `${SUBDOMAIN_PREFIX}${randomBytes(8).toString("hex")}`;
   return { proxyName: subdomain, subdomain, localHost: target.host, localPort: target.port };
 }
 
