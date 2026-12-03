@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PaseoApi } from "@getpaseo/client";
 import {
   execCommand,
   spawnProcess,
@@ -11,7 +12,7 @@ import {
   terminateProcess,
 } from "@getpaseo/plugin/server";
 import { DEFAULT_SERVER_PORT, type FrpSettings } from "../shared/settings.js";
-import { sanitizeLabel } from "../shared/template.js";
+import { renderSubdomain, sanitizeLabel } from "../shared/template.js";
 
 const FRP_INSTALL_URL = "https://github.com/fatedier/frp/releases";
 const FRP_DOCS_URL = "https://gofrp.org/en/docs/";
@@ -97,6 +98,36 @@ export function publicUrl(settings: ConfiguredSettings, subdomain: string): stri
   return `${scheme}://${subdomain}.${settings.subdomainHost}${suffix}`;
 }
 
+// The daemon names a workspace service's exposure `service:<workspaceId>:<scriptName>`.
+export function parseServiceExposureId(
+  id: string,
+): { workspaceId: string; scriptName: string } | null {
+  if (!id.startsWith("service:")) return null;
+  const rest = id.slice("service:".length);
+  const separator = rest.indexOf(":");
+  if (separator <= 0 || separator === rest.length - 1) return null;
+  return { workspaceId: rest.slice(0, separator), scriptName: rest.slice(separator + 1) };
+}
+
+/** The hostname template applied to the service's workspace. No template: undefined, so the label is random. */
+async function resolveSlug(
+  target: TunnelTarget,
+  settings: FrpSettings,
+  paseo: PaseoApi,
+): Promise<string | undefined> {
+  const service = parseServiceExposureId(target.id);
+  if (!settings.subdomainTemplate || !service) return undefined;
+  const workspace = await paseo.workspaces.ref(service.workspaceId).refresh();
+  if (!workspace) throw new Error(`Workspace ${service.workspaceId} was not found.`);
+  return renderSubdomain(settings.subdomainTemplate, {
+    project: workspace.projectDisplayName,
+    branch: workspace.gitRuntime?.currentBranch ?? workspace.worktreeSlug ?? "",
+    worktree: workspace.worktreeSlug ?? "",
+    service: service.scriptName,
+    random: randomBytes(4).toString("hex"),
+  });
+}
+
 export function createFrpTunnelProvider(
   options: FrpProviderOptions = {},
 ): TunnelProviderRegistration {
@@ -152,7 +183,7 @@ export function createFrpTunnelProvider(
       };
     },
 
-    async open(target, { report, signal }): Promise<void> {
+    async open(target, { paseo, report, signal }): Promise<void> {
       const settings = await readSettings();
       if (!isConfigured(settings)) {
         throw new Error(
@@ -160,7 +191,9 @@ export function createFrpTunnelProvider(
         );
       }
       const binary = resolveBinary(settings);
-      const proxy = newProxyConfig(target);
+      const slug = await resolveSlug(target, settings, paseo);
+      const { slug: _daemonSlug, ...rest } = target;
+      const proxy = newProxyConfig(slug ? { ...rest, slug } : rest);
       const url = publicUrl(settings, proxy.subdomain);
 
       report({ type: "connecting" });

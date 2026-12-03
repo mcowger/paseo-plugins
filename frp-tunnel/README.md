@@ -1,9 +1,9 @@
 # frp tunnel
 
-Tunnel provider that exposes a local HTTP service (Paseo `tunnel.exposure.open`) through a
-self-hosted [frp](https://github.com/fatedier/frp) server. Requires Paseo 0.18.2 or later (the manifest declares `>=0.18.1` only to work around [getpaseo/paseo#11488](https://github.com/getpaseo/paseo/issues/11488), which rejects the plugin on older apps).
+Tunnel provider that exposes a local HTTP service (a workspace service or any `tunnel.exposure.open` target) through a
+self-hosted [frp](https://github.com/fatedier/frp) server. Requires Paseo 0.19.0 or later.
 
-Settings → frp tunnel configures the server. Each exposure runs `frpc` with a generated `http` proxy on a random `paseo-<16 hex>` subdomain, and
+Each exposure runs `frpc` with a generated `http` proxy on the subdomain Paseo or the template chooses, and
 reports `https://<subdomain>.<subdomainHost>` once frpc logs `start proxy success`. Closing the
 exposure stops frpc. The auth token is written to a `0600` temp config that is deleted afterwards.
 
@@ -25,28 +25,19 @@ exposure stops frpc. The auth token is written to a `0600` temp config that is d
 
 ## Using it
 
-Configure the server in Settings → frp tunnel. Then, in any workspace with a `service` script from
-`paseo.json`, a **Public URL** button appears in the workspace header. Per service it offers:
-
-- **Expose via frp** (or **Start and expose via frp** when the service is stopped).
-- **Copy / Open / Stop public URL** once exposed.
-- **Start / Stop** the service itself. Stopping a service also closes its URL, and a URL closes
-  whenever its service stops or changes port.
-
-Starting and stopping services runs `paseo script start|stop` against the local daemon, because the
-plugin API has no script control; the `paseo` CLI must be on the daemon's `PATH`.
+Configure the server in Settings → frp tunnel. Then open a workspace's **Scripts** menu, pick a
+running service, and choose **frp** under its tunnel providers (Paseo 0.19). Paseo shows the public
+URL with Open, Copy and Stop, and closes the tunnel when the service stops or the workspace is
+archived. The plugin only supplies the provider; the UI and lifecycle belong to Paseo.
 
 ### Hostname template
 
-**Hostname template** sets each URL's subdomain, e.g. `{project}-{branch}` →
+**Hostname template** sets each service URL's subdomain, e.g. `{project}-{branch}` →
 `my-app-feature-login.<subdomain host>`. Variables: `{project}`, `{branch}`, `{worktree}`,
 `{service}`, `{random}`. Values and the result are lowercased to a DNS label (letters, digits,
-hyphens, max 63). Blank means a random `paseo-<hex>` label. Without `{random}` the URL is guessable,
-and a name already in use on frps makes the exposure fail with frpc's error.
-
-The port is resolved by the plugin from the daemon, not supplied by the client. The daemon's
-`tunnel.exposure.*` RPCs are not reachable from plugins, so these tunnels run inside this plugin and
-do not appear in `tunnel.exposures.list`. The `frp` provider is still registered with the daemon for
-any host feature that opens tunnels through it.
+hyphens, max 63). Blank gives a random, unguessable `paseo-<hex>` label (Paseo's own
+`<service>--<branch>--<project>` name is deliberately not used). A template without `{random}` is
+guessable, and a name already in use on frps makes the exposure fail with frpc's error. Targets that
+are not workspace services always get the random label.
 
 Limitations: HTTP proxies only; ephemeral subdomains; no `frpc` reconnect reporting.

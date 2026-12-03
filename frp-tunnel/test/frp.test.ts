@@ -6,6 +6,7 @@ import {
   buildFrpcConfig,
   createFrpTunnelProvider,
   newProxyConfig,
+  parseServiceExposureId,
   publicUrl,
 } from "../server/frp.js";
 import { draftFromSettings, settingsFromDraft } from "../shared/draft.js";
@@ -180,5 +181,62 @@ describe("settings draft", () => {
       publicPort: 8080,
     };
     expect(settingsFromDraft(draftFromSettings(values))).toEqual({ values });
+  });
+});
+
+describe("service hostname template", () => {
+  const paseo = {
+    workspaces: {
+      ref: () => ({
+        refresh: async () => ({
+          projectDisplayName: "My App",
+          gitRuntime: { currentBranch: "feature/login" },
+        }),
+      }),
+    },
+  } as never;
+
+  const open = async (settings: FrpSettings, id: string, slug?: string) => {
+    const events: { type: string; url?: string }[] = [];
+    const controller = new AbortController();
+    const dir = await mkdtemp(join(tmpdir(), "frp-slug-"));
+    const binary = join(dir, "frpc");
+    await writeFile(binary, FAKE_FRPC);
+    await chmod(binary, 0o755);
+    const p = createFrpTunnelProvider({
+      readSettings: async () => ({ ...SETTINGS, binaryPath: binary, ...settings }),
+      env: { ...process.env, FAKE_CONFIG_COPY: join(dir, "seen.toml"), FAKE_MODE: "ok" },
+    });
+    await p.open({ id, host: "127.0.0.1", port: 3000, ...(slug ? { slug } : {}) }, {
+      paseo,
+      signal: controller.signal,
+      report: (event: { type: string; url?: string }) => {
+        events.push(event);
+        if (event.type === "ready") controller.abort();
+      },
+    } as never);
+    await rm(dir, { recursive: true, force: true });
+    return events.find((e) => e.type === "ready")?.url;
+  };
+
+  it("applies the template to a workspace service", async () => {
+    expect(
+      await open({ subdomainTemplate: "{project}-{branch}" }, "service:w1:web", "web--x"),
+    ).toBe("https://my-app-feature-login.t.example.com");
+  });
+
+  it("ignores the daemon's guessable slug and stays random when no template is set", async () => {
+    expect(await open({}, "service:w1:web", "web--my-app")).toMatch(
+      /^https:\/\/paseo-[0-9a-f]{16}\.t\.example\.com$/,
+    );
+  });
+
+  it("parses service exposure IDs", () => {
+    expect(parseServiceExposureId("service:w1:web:dev")).toEqual({
+      workspaceId: "w1",
+      scriptName: "web:dev",
+    });
+    expect(parseServiceExposureId("tun_1")).toBeNull();
+    expect(parseServiceExposureId("service:w1:")).toBeNull();
   });
 });

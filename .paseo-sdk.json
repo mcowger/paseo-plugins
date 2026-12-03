@@ -15,7 +15,7 @@
   "pluginVersions": {
     "enterprise-usage": "0.18.1",
     "worktrunk-fresh": "0.18.0",
-    "frp-tunnel": "0.18.2"
+    "frp-tunnel": "0.19.0"
   },
   "plugins": [
     "enterprise-usage",
