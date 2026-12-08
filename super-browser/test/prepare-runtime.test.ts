@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { computeRuntimeFingerprint } from "../scripts/runtime-fingerprint.mjs";
 
 const execFileAsync = promisify(execFile);
 let root: string;
@@ -297,6 +298,10 @@ it("prepares a relocatable runtime whose agent-browser entry runs the native bin
     // Validation must not let the upstream launcher rewrite the entry to an absolute path.
     expect(isAbsolute(await readlink(entry))).toBe(false);
   }
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  expect((await readFile(join(runtime, "bundle-fingerprint"), "utf8")).trim()).toBe(
+    await computeRuntimeFingerprint(join(testDir, "..")),
+  );
 
   // A moved runtime keeps working and cannot fall back to binaries at the old location.
   const moved = join(root, "moved-runtime");

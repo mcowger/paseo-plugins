@@ -105,6 +105,17 @@ under a versioned directory in `$PASEO_HOME/plugin-data/super-browser`, then ato
 Paseo runs that build only for npm/git installs; for a local directory install the plugin instead
 prepares a missing runtime itself, in the background at load and on demand before first use.
 
+Each prepared bundle records a `bundle-fingerprint` of the sources it was built from. On load and
+before first use the plugin server recomputes that fingerprint from the installed sources: a missing
+or stale bundle (including a legacy bundle with no fingerprint) is rebuilt rather than silently
+reused, and a running supervisor whose reported fingerprint is stale is restarted, which closes its
+open browser sessions (profiles and logins are preserved). Agent sessions that are already open keep
+their already-launched MCP bundle until they end; start a new agent session to pick up a rebuilt
+MCP bundle. Run `npm run runtime:check` to verify the live bundle and supervisor match your sources.
+After changing `server/` sources the normal reload is therefore sufficient — no manual rebuild is
+needed — but confirm with `npm run runtime:check` (exit 0 means current) before trusting a test
+against the live host.
+
 The build requires Node.js 24 or newer and npm on the daemon host. On Linux x64, macOS, and
 Windows, runtime preparation installs and stages the platform's Chrome for Testing distribution. On
 Linux ARM64, where that download is unavailable, the installer automatically uses native Chromium

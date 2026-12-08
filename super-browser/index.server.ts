@@ -154,7 +154,7 @@ export default function contribute(server: PluginServerContext) {
   server.registerSettings(browserDisplayPreferences);
   const agentAccess = server.registerSettings(agentAccessSettings);
   // Directory installs never run the manifest build, so prepare the browser runtime in the
-  // background; a missing runtime is then built before the first agent needs it, not by it.
+  // background; a missing or stale runtime is then rebuilt before the first agent needs it.
   void ensureBrowserRuntime().catch((error: unknown) => {
     console.warn(
       `super-browser: browser runtime preparation failed (${error instanceof Error ? error.message : "error"}); retrying on next use`,

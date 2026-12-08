@@ -20,7 +20,8 @@
     "test:smoke": "vitest run --config vitest.smoke.config.ts",
     "test:tabs": "vitest run --config vitest.gated.config.ts test/browser-tabs.smoke.test.ts",
     "test:video": "vitest run --config vitest.gated.config.ts test/video.smoke.test.ts",
-    "prepare:runtime": "node scripts/prepare-runtime.mjs"
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "runtime:check": "node scripts/check-runtime.mjs"
   },
   "engines": {
     "node": ">=24"

@@ -1,4 +1,4 @@
-/** A missing browser runtime is prepared from the plugin's own script, once, on demand. */
+/** A missing or stale browser runtime is prepared from the plugin's own script, once, on demand. */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +25,7 @@ beforeEach(async () => {
       'const runtimeRoot = join(process.env.PASEO_HOME, "plugin-data", "super-browser", "runtime");',
       "await mkdir(runtimeRoot, { recursive: true });",
       'await writeFile(join(runtimeRoot, "supervisor.cjs"), "// prepared\\n");',
+      'await writeFile(join(runtimeRoot, "bundle-fingerprint"), process.env.SUPER_BROWSER_BUNDLE_FINGERPRINT + "\\n");',
       "",
     ].join("\n"),
   );
@@ -51,6 +52,29 @@ it("runs the plugin prepare script when the runtime is missing, then leaves it a
   expect(supervisor).toContain("// prepared");
   await ensureBrowserRuntime();
   expect(await readFile(counterPath, "utf8")).toBe("x\n");
+});
+
+it("rebuilds a legacy bundle that has no fingerprint", async () => {
+  await ensureBrowserRuntime();
+  await rm(join(paseoHome, "plugin-data", "super-browser", "runtime", "bundle-fingerprint"));
+  await ensureBrowserRuntime();
+  expect(await readFile(counterPath, "utf8")).toBe("x\nx\n");
+});
+
+it("rebuilds when the recorded fingerprint no longer matches the sources", async () => {
+  await ensureBrowserRuntime();
+  const fingerprintPath = join(
+    paseoHome,
+    "plugin-data",
+    "super-browser",
+    "runtime",
+    "bundle-fingerprint",
+  );
+  const recorded = (await readFile(fingerprintPath, "utf8")).trim();
+  await writeFile(fingerprintPath, `${"0".repeat(64)}\n`);
+  await ensureBrowserRuntime();
+  expect(await readFile(counterPath, "utf8")).toBe("x\nx\n");
+  expect((await readFile(fingerprintPath, "utf8")).trim()).toBe(recorded);
 });
 
 it("reports the missing runtime when no plugin directory is configured", async () => {

@@ -1557,6 +1557,18 @@ export async function acquireStartupLock(path: string): Promise<() => Promise<vo
   throw new Error("Could not acquire runtime supervisor startup lock");
 }
 
+/** Fingerprint recorded next to the bundle this process was launched from, if it has one. */
+async function readOwnBundleFingerprint(): Promise<string | null> {
+  const entry = process.argv[1];
+  if (!entry) return null;
+  try {
+    const value = (await readFile(join(dirname(entry), "bundle-fingerprint"), "utf8")).trim();
+    return /^[a-f0-9]{64}$/u.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function startSupervisorServer<Runtime extends RuntimeInstance>(
   owner: RuntimeOwner<Runtime>,
   paths = resolveSupervisorPaths(),
@@ -1723,9 +1735,14 @@ export async function startSupervisorServer<Runtime extends RuntimeInstance>(
       });
     });
     if (process.platform !== "win32") await chmod(paths.socket, SOCKET_MODE);
+    const bundleFingerprint = await readOwnBundleFingerprint();
     await writeFile(
       paths.endpoint,
-      JSON.stringify({ version: RUNTIME_PROTOCOL_VERSION, socket: paths.socket }),
+      JSON.stringify({
+        version: RUNTIME_PROTOCOL_VERSION,
+        socket: paths.socket,
+        ...(bundleFingerprint ? { bundleFingerprint } : {}),
+      }),
       { mode: FILE_MODE },
     );
     await chmod(paths.endpoint, FILE_MODE);

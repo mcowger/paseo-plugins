@@ -11,6 +11,11 @@ import { build } from "esbuild";
 import { stageAgentBrowserPackages } from "./agent-browser-native.mjs";
 import { installChromiumRelease } from "./chromium-release.mjs";
 import { discardRuntime, replaceRuntime } from "./replace-runtime.mjs";
+import {
+  BUNDLE_FINGERPRINT_FILENAME,
+  computeRuntimeFingerprint,
+  isBundleFingerprint,
+} from "./runtime-fingerprint.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -222,6 +227,15 @@ try {
     `${JSON.stringify({ private: true, type: "commonjs" }, null, 2)}\n`,
     { mode: 0o600 },
   );
+  // Record which sources this bundle was built from. The plugin server compares it
+  // against the installed sources and rebuilds instead of silently reusing a stale bundle.
+  // The plugin server passes the fingerprint it computed; manual runs compute it here.
+  const fingerprint = isBundleFingerprint(process.env.SUPER_BROWSER_BUNDLE_FINGERPRINT)
+    ? process.env.SUPER_BROWSER_BUNDLE_FINGERPRINT
+    : await computeRuntimeFingerprint(projectRoot);
+  await writeFile(join(stagingRoot, BUNDLE_FINGERPRINT_FILENAME), `${fingerprint}\n`, {
+    mode: 0o600,
+  });
   await applyPrivatePermissions(stagingRoot);
   if (hostPlatform !== "win32") {
     await validateChromium(await requireExecutable(chromiumEntry, "Staged Chromium executable"));

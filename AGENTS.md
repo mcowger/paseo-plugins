@@ -293,6 +293,14 @@ For the normal local workflow, install dependencies, run `npm run lint`, `npm ru
 (if it is not already configured), reload it explicitly with `paseo plugin reload <plugin-id>`, and
 confirm it loaded with `paseo plugin ls <plugin-id>` and `paseo plugin logs <plugin-id>`.
 
+Exception — `super-browser` runs its browser supervisor and agent MCP tools from a separately
+prepared bundle (`prepare:runtime`), not from the plugin server entry a reload recompiles. The
+bundle records a source fingerprint and the plugin rebuilds/restarts a stale supervisor on reload,
+but verify it took effect before trusting live behavior: run `npm run runtime:check` in
+`super-browser/` (exit 0 = live bundle and supervisor match the checkout). An agent session that
+was already open keeps its launched MCP bundle until it ends, so start a fresh agent session after
+rebuilding. A stale-supervisor restart closes open browser sessions; profiles and logins survive.
+
 A plugin that generates client code at build time must have that output committed and regenerated
 before reloading. Paseo installs npm and Git sources with `--ignore-scripts --omit=dev`, so
 nothing runs a build for those installs, and a `paseo-plugin.json` `build` command cannot rely on

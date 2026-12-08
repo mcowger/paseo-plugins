@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type {
@@ -31,6 +32,7 @@ import type {
 } from "../shared/browser";
 import type { BrowserVideoReadInput, BrowserVideoReadReply } from "../shared/browser-video";
 import { createBrowserOperationDiagnostics } from "./browser-operation-diagnostics";
+import { computeRuntimeFingerprint, readBundleFingerprint } from "./runtime-fingerprint";
 import { resolveBrowserRuntimeRoot } from "./runtime-path";
 import type { JsonValue } from "./runtime-protocol";
 import { resolveSupervisorPaths } from "./supervisor";
@@ -281,10 +283,14 @@ async function pluginDirectory(): Promise<string | null> {
   }
 }
 
-async function prepareRuntime(script: string): Promise<void> {
+async function prepareRuntime(script: string, fingerprint: string): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const child = spawn(process.execPath, [script], {
-    env: { ...process.env, PASEO_HOME: paseoHome() },
+    env: {
+      ...process.env,
+      PASEO_HOME: paseoHome(),
+      SUPER_BROWSER_BUNDLE_FINGERPRINT: fingerprint,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const timer = setTimeout(() => child.kill("SIGKILL"), RUNTIME_PREPARATION_TIMEOUT_MS);
@@ -311,26 +317,104 @@ async function prepareRuntime(script: string): Promise<void> {
 let runtimePreparation: Promise<void> | null = null;
 
 /**
- * Builds the supervisor runtime when it is missing. Paseo runs the manifest build only for
- * npm/git installs, so a directory install arrives without it; preparing here keeps the
- * plugin self-sufficient on every install path. Concurrent callers share one preparation,
- * and a failed one is retried by the next caller.
+ * Builds the supervisor runtime when it is missing or stale. Paseo runs the manifest build
+ * only for npm/git installs, so a directory install arrives without it; preparing here keeps
+ * the plugin self-sufficient on every install path. A prepared bundle records the fingerprint
+ * of the sources it was built from: when that no longer matches the installed sources (or a
+ * legacy bundle has no fingerprint), the runtime is rebuilt instead of silently reused.
+ * Concurrent callers share one preparation, and a failed one is retried by the next caller.
  */
 export function ensureBrowserRuntime(): Promise<void> {
   runtimePreparation ??= (async () => {
-    const supervisorPath = () => join(resolveBrowserRuntimeRoot(paseoHome()), "supervisor.cjs");
-    if (await pathExists(supervisorPath())) return;
+    const runtimeRoot = () => resolveBrowserRuntimeRoot(paseoHome());
+    const supervisorPath = () => join(runtimeRoot(), "supervisor.cjs");
     const directory = await pluginDirectory();
     const script = directory ? join(directory, "scripts", "prepare-runtime.mjs") : null;
-    if (!script || !(await pathExists(script)))
+    if (!directory || !script || !(await pathExists(script))) {
+      // Without the installed sources there is nothing to compare against; keep a
+      // bundle that already exists rather than failing every browser request.
+      if (await pathExists(supervisorPath())) return;
       throw new Error(`Super Browser supervisor runtime is missing: ${supervisorPath()}`);
-    await prepareRuntime(script);
+    }
+    const expected = await computeRuntimeFingerprint(directory);
+    if (
+      (await pathExists(supervisorPath())) &&
+      (await readBundleFingerprint(runtimeRoot())) === expected
+    )
+      return;
+    await prepareRuntime(script, expected);
     if (!(await pathExists(supervisorPath())))
       throw new Error(`Super Browser supervisor runtime is missing: ${supervisorPath()}`);
   })().finally(() => {
     runtimePreparation = null;
   });
   return runtimePreparation;
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (processIsAlive(pid) && Date.now() < deadline) await sleep(50);
+  return !processIsAlive(pid);
+}
+
+/**
+ * Restarts a running supervisor whose bundle fingerprint is not the current one.
+ * The supervisor is detached and survives plugin reloads by design, so without this
+ * a stale bundle would keep serving old code indefinitely. Restarting it closes its
+ * browser sessions; profiles and logins are preserved.
+ */
+async function restartStaleSupervisor(): Promise<void> {
+  const paths = resolveSupervisorPaths(paseoHome());
+  let reported: string | null;
+  try {
+    const endpoint = JSON.parse(await readFile(paths.endpoint, "utf8")) as {
+      bundleFingerprint?: unknown;
+    };
+    reported =
+      typeof endpoint.bundleFingerprint === "string" &&
+      /^[a-f0-9]{64}$/u.test(endpoint.bundleFingerprint)
+        ? endpoint.bundleFingerprint
+        : null;
+  } catch {
+    return; // No supervisor is running; connect() will launch the current bundle.
+  }
+  const expected = await readBundleFingerprint(resolveBrowserRuntimeRoot(paseoHome()));
+  if (!expected || reported === expected) return;
+  let pid: number;
+  try {
+    pid = Number.parseInt(await readFile(join(paths.lock, "pid"), "utf8"), 10);
+  } catch {
+    console.warn(
+      "super-browser: supervisor bundle is stale but its pid is unreadable; not restarting it",
+    );
+    return;
+  }
+  if (!Number.isSafeInteger(pid) || !processIsAlive(pid)) return;
+  console.warn(
+    `super-browser: restarting stale browser supervisor (running ${reported ?? "legacy bundle"}, expected ${expected}); open browser sessions will restart`,
+  );
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return;
+  }
+  if (!(await waitForProcessExit(pid, 10_000))) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      return;
+    }
+    await waitForProcessExit(pid, 5_000);
+  }
 }
 
 async function launchSupervisor(): Promise<void> {
@@ -361,6 +445,8 @@ async function getProductionManager(): Promise<RemoteBrowserManager> {
         launch: launchSupervisor,
       }),
     );
+    await ensureBrowserRuntime();
+    await restartStaleSupervisor();
     await manager.connect();
     if (productionStopped) {
       manager.disconnect();
