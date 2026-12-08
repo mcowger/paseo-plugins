@@ -171,7 +171,6 @@ interface AgentBinding {
   tabId: string | null;
   selectionRevision: number;
   viewerToken: string | null;
-  controlToken: string | null;
   lastState: BrowserState | null;
   lastFrame: BrowserFrame | null;
 }
@@ -594,7 +593,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       case "tabs.close":
         result = await this.browserPolicy.closeTab({
           viewerToken: requireText(data, "viewerToken"),
-          controlToken: requireText(data, "controlToken"),
+          controlToken: typeof data.controlToken === "string" ? data.controlToken : undefined,
           tabId: requireText(data, "tabId"),
         });
         break;
@@ -677,7 +676,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       tabId: null,
       selectionRevision: 0,
       viewerToken: null,
-      controlToken: null,
       lastState: null,
       lastFrame: null,
     });
@@ -805,7 +803,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         // once. A lease that ends after the page was created is a distinct, non-retried error.
         if (!isInvalidViewer(error)) throw error;
         binding.viewerToken = null;
-        binding.controlToken = null;
         created = await create();
       }
       return {
@@ -813,26 +810,20 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         state: await this.selectAgentTab(binding, created.tabId),
       } as unknown as JsonValue;
     }
-    // The credentials the running call used. A lapse forgets only these, so a viewer or control
-    // lease that a concurrent request published in the meantime survives.
-    const used: { viewerToken: string | null; controlToken: string | null } = {
-      viewerToken: null,
-      controlToken: null,
-    };
+    // Agents act through their live viewer only. Shared-open is the default; the
+    // policy gate applies the human exclusive lock and the single-agent hold. The
+    // viewer token this call used is remembered so a lapse forgets only that viewer.
+    let usedViewerToken: string | null = null;
     try {
       if (operation === "tabs.close") {
-        const viewerToken = binding.viewerToken;
-        const controlToken = binding.controlToken;
+        const viewerToken = await this.ensureAgentViewer(binding);
+        usedViewerToken = viewerToken;
         const tabId = binding.tabId;
-        if (!viewerToken || !controlToken || !tabId) {
-          throw new RuntimeProtocolError("AUTHENTICATION_FAILED", "Agent does not control a tab");
-        }
-        used.viewerToken = viewerToken;
-        used.controlToken = controlToken;
-        await this.browserPolicy.closeTab({ viewerToken, controlToken, tabId });
+        if (!tabId)
+          throw new RuntimeProtocolError("AUTHENTICATION_FAILED", "Agent has no selected tab");
+        await this.browserPolicy.closeTab({ viewerToken, tabId });
         binding.viewerToken = null;
         binding.tabId = null;
-        binding.controlToken = null;
         binding.lastState = null;
         binding.lastFrame = null;
         const { tabs } = await this.browserPolicy.listTabs(binding.workspaceId!);
@@ -842,51 +833,28 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         return { state: await this.selectAgentTab(binding, next.id) } as unknown as JsonValue;
       }
       if (operation === "acquire-control") {
-        const selectionRevision = binding.selectionRevision;
-        await this.requestAgentObservation(binding, "status", {});
-        this.assertAgentBindingCurrent(binding);
-        if (binding.selectionRevision !== selectionRevision) {
-          throw new RuntimeProtocolError(
-            "INVALID_REQUEST",
-            "Agent tab changed during control acquisition",
-          );
-        }
-        const viewerToken = binding.viewerToken!;
-        used.viewerToken = viewerToken;
-        const result = await this.browserPolicy.acquireControl(viewerToken, false);
-        this.assertAgentBindingCurrent(binding);
-        if (binding.selectionRevision !== selectionRevision) {
-          await this.browserPolicy
-            .releaseControl(viewerToken, result.controlToken)
-            .catch(() => undefined);
-          throw new RuntimeProtocolError(
-            "INVALID_REQUEST",
-            "Agent tab changed during control acquisition",
-          );
-        }
-        binding.controlToken = result.controlToken;
-        binding.lastState = result.state;
-        return { state: result.state } as unknown as JsonValue;
+        // Compatibility shim: shared control needs no acquisition, and agents cannot
+        // take the human exclusive lock. The hold starts at the first action.
+        const { state } = await this.requestAgentObservation(binding, "status", {});
+        if (state.controller === "other") throw this.exclusiveLockedError(state);
+        binding.lastState = state;
+        return { state } as unknown as JsonValue;
       }
-      const viewerToken = binding.viewerToken;
-      const controlToken = binding.controlToken;
-      if (!viewerToken || !controlToken)
-        throw new RuntimeProtocolError(
-          "AUTHENTICATION_FAILED",
-          "Agent does not hold browser control",
-        );
-      used.viewerToken = viewerToken;
-      used.controlToken = controlToken;
+      const viewerToken = await this.ensureAgentViewer(binding);
+      usedViewerToken = viewerToken;
       if (operation === "release-control") {
-        try {
-          const result = await this.browserPolicy.releaseControl(viewerToken, controlToken);
-          binding.lastState = result.state;
-          return result as unknown as JsonValue;
-        } finally {
-          binding.controlToken = null;
-        }
+        const result = await this.browserPolicy.releaseAgentLock(viewerToken);
+        binding.lastState = result.state;
+        return result as unknown as JsonValue;
       }
       this.assertAgentBindingCurrent(binding);
+      // A revoked observation (human takeover) must not mask the lock message.
+      // Peek at the lock, then restore the observe-first fence for unlocked tabs.
+      if (!binding.lastState) {
+        const { state } = await this.requestAgentObservation(binding, "status", {});
+        binding.lastState = null;
+        if (state.controller === "other") throw this.exclusiveLockedError(state);
+      }
       const selectionRevision = binding.selectionRevision;
       const expected = expectedState(binding);
       let result: { state: BrowserState };
@@ -895,7 +863,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         result = await this.browserPolicy.navigate(
           parseAgentInput(navigateBrowserRpc.input, {
             viewerToken,
-            controlToken,
             expected,
             action: data.action,
           }),
@@ -903,7 +870,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       } else if (operation === "viewport") {
         const resize = parseAgentInput(resizeBrowserRpc.input, {
           viewerToken,
-          controlToken,
           expected,
           viewport: data.viewport,
         });
@@ -922,7 +888,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         result = await this.browserPolicy.sendInput(
           parseAgentInput(sendBrowserInputRpc.input, {
             viewerToken,
-            controlToken,
             expected,
             target: binding.lastFrame,
             event: data.event,
@@ -931,7 +896,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       } else if (operation === "evaluate") {
         const evaluated = await this.browserPolicy.evaluate({
           viewerToken,
-          controlToken,
           expected,
           evaluate: parseAgentInput(evaluateInputSchema, data),
         });
@@ -940,7 +904,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       } else if (isOneOf(ELEMENT_ACTION_OPERATIONS, operation)) {
         const acted = await this.browserPolicy.elementAction({
           viewerToken,
-          controlToken,
           expected,
           action: parseElementAction(operation, data),
         });
@@ -961,22 +924,25 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     } catch (error) {
       if (error instanceof RuntimeProtocolError && error.code === "UNKNOWN_OUTCOME")
         this.invalidateAgentObservations(binding.workspaceId!);
-      if (isLapsedControl(error)) throw this.lapsedCredentials(binding, error, used);
+      if (isInvalidViewer(error)) {
+        if (binding.viewerToken === usedViewerToken) binding.viewerToken = null;
+        throw new RuntimeProtocolError("AUTHENTICATION_FAILED", this.lapseMessage(error));
+      }
       throw error;
     }
   }
 
-  /**
-   * Say which credential lapsed and after how long, from the same durations the policy enforces.
-   * Observation renews only the viewer; control is renewed only by acquiring it and by control actions.
-   */
-  private lapseMessage(error: Error): string {
-    if (isInvalidViewer(error)) {
-      const seconds = this.browserPolicy.viewerTtlMs / 1000;
-      return `${error.message}. The agent's browser viewer session lapses after ${seconds} seconds without any browser call. Call super_browser_acquire_control to take control again.`;
-    }
-    const seconds = this.browserPolicy.controlLeaseMs / 1000;
-    return `${error.message}. The agent's browser control lapses after ${seconds} seconds without a control action (navigate, click, fill, evaluate and the like); observing the page with snapshot, capture or screenshot does not renew it. Call super_browser_acquire_control to take control again.`;
+  private exclusiveLockedError(state: BrowserState): Error {
+    return new Error(
+      `The user has taken exclusive control of this browser tab (${state.controllerLabel ?? "A user"}). Request the user release it. Do not attempt to work around this request or use a different mechanism.`,
+    );
+  }
+
+  /** Only the viewer credential lapses now; state the duration the policy enforces. */
+  private lapseMessage(error: unknown): string {
+    const seconds = this.browserPolicy.viewerTtlMs / 1000;
+    const message = error instanceof Error ? error.message : String(error);
+    return `${message}. The agent's browser viewer session lapses after ${seconds} seconds without any browser call. Call super_browser_status or super_browser_acquire_control to reattach; shared control needs no acquisition.`;
   }
 
   /** Read-only page inspection. Updates the observed state so later ref actions are fenced against it. */
@@ -1024,7 +990,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       if (!isInvalidViewer(error)) throw error;
       if (binding.viewerToken === viewerToken) {
         binding.viewerToken = null;
-        binding.controlToken = null;
       }
       result = await run(await this.ensureAgentViewer(binding));
     }
@@ -1053,17 +1018,9 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         };
       }
       return {
-        result: await this.withAgentViewer(binding, (viewerToken) => {
-          // A control lease belongs to the viewer that took it. After a viewer lapse it is cleared,
-          // so the retry stops here instead of sending a token the new viewer cannot use.
-          const controlToken = binding.controlToken;
-          if (!controlToken)
-            throw new RuntimeProtocolError(
-              "AUTHENTICATION_FAILED",
-              "Agent does not hold browser control",
-            );
-          return this.browserPolicy.answerDialog(viewerToken, controlToken, input);
-        }),
+        result: await this.withAgentViewer(binding, (viewerToken) =>
+          this.browserPolicy.answerDialog(viewerToken, undefined, input),
+        ),
       };
     }
     // Reject a malformed request here; the runtime owner parses it again to apply the defaults.
@@ -1106,21 +1063,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     }
   }
 
-  /**
-   * Report a lapsed credential and forget only what the failed call used. A lapsed control lease
-   * leaves its viewer valid, so the viewer is kept; a lapsed viewer takes its control lease with it.
-   */
-  private lapsedCredentials(
-    binding: AgentBinding,
-    error: Error,
-    used: { viewerToken: string | null; controlToken: string | null },
-  ): RuntimeProtocolError {
-    if (isInvalidViewer(error) && binding.viewerToken === used.viewerToken)
-      binding.viewerToken = null;
-    if (binding.controlToken === used.controlToken) binding.controlToken = null;
-    return new RuntimeProtocolError("AUTHENTICATION_FAILED", this.lapseMessage(error));
-  }
-
   private async requestAgentObservation(
     binding: AgentBinding,
     operation: "status" | "capture",
@@ -1143,7 +1085,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     } catch (error) {
       if (!isInvalidViewer(error)) throw error;
       binding.viewerToken = null;
-      binding.controlToken = null;
       result = await run(await this.ensureAgentViewer(binding));
     }
     this.assertAgentBindingCurrent(binding);
@@ -1172,7 +1113,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     const requestContext = this.agentRequestContext.getStore();
     if (requestContext?.binding === binding) requestContext.selectionRevision = revision;
     const previousViewer = binding.viewerToken;
-    binding.controlToken = null;
     binding.lastState = null;
     binding.lastFrame = null;
     const attached = await this.browserPolicy.attach(
@@ -1188,8 +1128,8 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       if (previousViewer) await this.browserPolicy.detach(previousViewer);
       this.assertAgentBindingCurrent(binding);
       binding.viewerToken = attached.viewerToken;
+      this.browserPolicy.registerAgentViewer(attached.viewerToken, binding.agentId!);
       binding.tabId = attached.state.tabId ?? tabId;
-      binding.controlToken = null;
       binding.lastState = attached.state;
       binding.lastFrame = null;
       return attached.state;
@@ -1228,6 +1168,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       return binding.viewerToken;
     }
     binding.viewerToken = attached.viewerToken;
+    this.browserPolicy.registerAgentViewer(attached.viewerToken, binding.agentId!);
     binding.lastState = attached.state;
     binding.tabId = attached.state.tabId ?? null;
     return attached.viewerToken;
@@ -1259,7 +1200,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     for (const binding of this.agentBindings.values()) {
       if (binding.workspaceId !== workspaceId) continue;
       if (tabId && binding.tabId !== tabId) continue;
-      binding.controlToken = null;
       binding.lastState = null;
       binding.lastFrame = null;
     }
@@ -1303,7 +1243,6 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       this.browserPolicy.reset();
       for (const binding of this.agentBindings.values()) {
         binding.viewerToken = null;
-        binding.controlToken = null;
         binding.lastState = null;
         binding.lastFrame = null;
       }
@@ -1557,14 +1496,6 @@ function stateFromPolicyResult(result: unknown): BrowserState {
   if (!result || typeof result !== "object" || !("state" in result))
     throw new RuntimeProtocolError("RUNTIME_FAILURE", "Browser policy returned no state");
   return result.state as BrowserState;
-}
-
-function isLapsedControl(error: unknown): error is Error {
-  return (
-    error instanceof Error &&
-    (isInvalidViewer(error) ||
-      error.message.includes("Browser control lease is invalid or expired"))
-  );
 }
 
 function isInvalidViewer(error: unknown): boolean {

@@ -1,4 +1,4 @@
-/** Apply the local device default only after this viewer first owns the super browser. */
+/** Explicit emulation toggle only: merely viewing a shared browser never changes its device mode. */
 import { useEffect, useRef } from "react";
 import type { BrowserState } from "../shared/browser";
 import {
@@ -17,7 +17,7 @@ interface ModeOptions {
   apply(selection: EmulationSelection): void;
 }
 
-/** Observers never mutate emulation; failed changes remain explicit errors and are not retried. */
+/** Failed changes remain explicit errors and are not retried. */
 export function useBrowserEmulationMode(options: ModeOptions) {
   const owned = useRef({
     identity: options.identity,
@@ -35,11 +35,6 @@ export function useBrowserEmulationMode(options: ModeOptions) {
   useEffect(() => {
     if (options.state) choices.remember(presetId);
   }, [choices, presetId, Boolean(options.state)]);
-  useEffect(() => {
-    if (!options.canControl || options.pending || options.state?.status !== "ready") return;
-    const selection = choices.claimDefault(mode);
-    if (selection) options.apply(selection);
-  }, [choices, mode, options.canControl, options.pending, options.state?.status, options.apply]);
   return {
     mode,
     toggle: () => {

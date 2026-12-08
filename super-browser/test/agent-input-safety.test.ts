@@ -109,6 +109,28 @@ async function agentFixture() {
     request,
     calls,
     accepted,
+    humanLock: async () => {
+      const attached = (await dispatch("browser.request", {
+        bridgeId: bridge.bridgeId,
+        epoch: bridge.epoch,
+        operation: "attach",
+        input: { workspaceId: "review-workspace", viewerLabel: "Human" },
+      })) as { viewerToken: string };
+      const locked = (await dispatch("browser.request", {
+        bridgeId: bridge.bridgeId,
+        epoch: bridge.epoch,
+        operation: "acquire-control",
+        input: { viewerToken: attached.viewerToken, takeover: false },
+      })) as { controlToken: string };
+      return async () => {
+        await dispatch("browser.request", {
+          bridgeId: bridge.bridgeId,
+          epoch: bridge.epoch,
+          operation: "release-control",
+          input: { viewerToken: attached.viewerToken, controlToken: locked.controlToken },
+        });
+      };
+    },
     replaceBefore: (operation: string) => {
       replaceBefore = operation;
     },
@@ -219,13 +241,13 @@ describe("agent input capture consumption", () => {
     expect(fixture.calls.filter((call) => call.operation === "mouse.down")).toHaveLength(1);
   });
 
-  it("keeps the capture when input is denied before admission", async () => {
+  it("keeps the capture when input is denied by the exclusive lock before admission", async () => {
     const fixture = await agentFixture();
-    await fixture.request("release-control");
-    await expect(fixture.request("input", { event: click })).rejects.toMatchObject({
-      code: "AUTHENTICATION_FAILED",
-    });
-    await fixture.request("acquire-control");
+    const release = await fixture.humanLock();
+    await expect(fixture.request("input", { event: click })).rejects.toThrow(
+      /Request the user release it/,
+    );
+    await release();
     await fixture.request("input", { event: click });
     expect(fixture.calls.filter((call) => call.operation === "mouse.down")).toHaveLength(1);
   });

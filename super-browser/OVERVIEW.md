@@ -1,9 +1,9 @@
-Super Browser runs one real Chromium browser per workspace on the daemon host and shows that same live page to every connected Paseo client, so viewers and agents act on one page with one set of cookies and logins. Many viewers can watch, and one human at a time holds control. Open it from the Command Center, the **Super Browser** composer pill, or the sidebar footer.
+Super Browser runs one real Chromium browser per workspace on the daemon host and shows that same live page to every connected Paseo client, so viewers and agents act on one page with one set of cookies and logins. Many viewers can watch and act at the same time; a human can lock everyone else out when needed. Open it from the Command Center, the **Super Browser** composer pill, or the sidebar footer.
 
 ## How it works
 
 - Chromium runs on the daemon host and uses that host's network, including local development servers. Clients receive streamed frames and send input. Phone and tablet presets emulate the screen size and user agent in Chromium, and do not run Safari.
-- Control is taken and released explicitly, and agents cannot take control from a human who holds it.
+- Control is shared by default. A human can take a five-minute exclusive lock (extendable, releasable at will); agents can never take it, and the first agent to act briefly holds the tab against other agents only.
 - Each workspace keeps a private browser profile in the Paseo data directory, so logins survive disconnects and reloads. It is kept when a workspace is archived and must be deleted by hand if no longer wanted. It does not use your personal browser profiles.
 - Closing a panel keeps the browser running, and archiving the workspace closes it.
 

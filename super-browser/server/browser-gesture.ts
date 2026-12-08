@@ -23,7 +23,7 @@ export class BrowserGesture {
   constructor(
     readonly id: string,
     readonly viewerToken: string,
-    readonly controlToken: string,
+    readonly controlToken: string | undefined,
     readonly pointerKind: "mouse" | "touch",
     readonly expected: {
       sessionId: string;

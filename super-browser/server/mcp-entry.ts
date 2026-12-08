@@ -199,7 +199,7 @@ async function main(): Promise<void> {
     "super_browser_acquire_control",
     {
       description:
-        "Acquire browser control if no human or other viewer currently holds it. Forced takeover is unavailable.",
+        "Check this tab is usable: shared control needs no acquisition, but this fails if the user holds the exclusive lock. Your first action holds the tab against other agents briefly.",
       inputSchema: z.object({}),
       annotations: {
         readOnlyHint: false,
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   server.registerTool(
     "super_browser_release_control",
     {
-      description: "Release this agent's browser control lease.",
+      description: "Release this agent's brief hold on the tab so another agent can act.",
       inputSchema: z.object({}),
       annotations: {
         readOnlyHint: false,

@@ -81,7 +81,10 @@ type KeepAliveGestureInput = RpcInput<typeof keepAliveBrowserGestureRpc>;
 type MutationAuthority = Pick<SendInput, "viewerToken" | "controlToken" | "expected">;
 
 const VIEWER_TTL_MS = 45_000;
-const CONTROL_LEASE_MS = 30_000;
+/** Human exclusive lock: 5 minutes, extended by the holder's own actions or an explicit re-click. */
+const EXCLUSIVE_LOCK_MS = 300_000;
+/** Automatic single-agent hold: renewed by that agent's actions, lapses quickly when idle. */
+const AGENT_LOCK_MS = 60_000;
 const FRAME_CACHE_MS = 100;
 const FRAME_TOKEN_TTL_MS = 5_000;
 const MAX_RECENT_FRAMES = 512;
@@ -114,7 +117,8 @@ export interface SessionManagerOptions {
   monotonicNow?: () => number;
   issueToken?: () => string;
   viewerTtlMs?: number;
-  controlLeaseMs?: number;
+  exclusiveMs?: number;
+  agentLockMs?: number;
   frameCacheMs?: number;
   maxSessions?: number;
 }
@@ -123,9 +127,15 @@ interface Viewer {
   label: string;
   expiresAt: number;
 }
+/** Exclusive holder (a human via acquireControl). Null means shared-open: any live viewer may act. */
 interface Controller {
   viewerToken: string;
   controlToken: string;
+  expiresAt: number;
+}
+interface AgentLock {
+  agentId: string;
+  viewerToken: string;
   expiresAt: number;
 }
 interface BrowserSession {
@@ -145,6 +155,7 @@ interface BrowserSession {
   defaultUserAgent: string;
   viewers: Map<string, Viewer>;
   controller: Controller | null;
+  agentLock: AgentLock | null;
   mutationTail: Promise<void>;
   frameCache: Map<
     CaptureQuality,
@@ -236,11 +247,13 @@ export class SessionManager {
   private readonly monotonicNow: () => number;
   private readonly issueToken: () => string;
   readonly viewerTtlMs: number;
-  readonly controlLeaseMs: number;
+  readonly exclusiveMs: number;
   private readonly frameCacheMs: number;
+  readonly agentLockMs: number;
   private readonly maxSessions: number;
   private readonly sessions = new Map<string, BrowserSession>();
   private readonly viewerSessions = new Map<string, BrowserSession>();
+  private readonly agentViewers = new Map<string, string>();
   private readonly closedViewerWorkspaces = new Map<string, string>();
   private readonly closedViewerTabs = new Map<string, number>();
   private readonly sessionCreations = new Map<string, Promise<BrowserSession>>();
@@ -262,8 +275,9 @@ export class SessionManager {
     this.monotonicNow = options.monotonicNow ?? (() => performance.now());
     this.issueToken = options.issueToken ?? defaultToken;
     this.viewerTtlMs = options.viewerTtlMs ?? VIEWER_TTL_MS;
-    this.controlLeaseMs = options.controlLeaseMs ?? CONTROL_LEASE_MS;
+    this.exclusiveMs = options.exclusiveMs ?? EXCLUSIVE_LOCK_MS;
     this.frameCacheMs = options.frameCacheMs ?? FRAME_CACHE_MS;
+    this.agentLockMs = options.agentLockMs ?? AGENT_LOCK_MS;
     this.maxSessions = options.maxSessions ?? MAX_SESSIONS;
     if (!Number.isInteger(this.maxSessions) || this.maxSessions < 1)
       throw new Error("maxSessions must be a positive integer");
@@ -331,9 +345,13 @@ export class SessionManager {
       candidate.archived = true;
       candidate.videoLifetime?.cancel();
       await this.cancelGesture(candidate);
-      for (const token of candidate.viewers.keys()) this.viewerSessions.delete(token);
+      for (const token of candidate.viewers.keys()) {
+        this.viewerSessions.delete(token);
+        this.agentViewers.delete(token);
+      }
       candidate.viewers.clear();
       candidate.controller = null;
+      candidate.agentLock = null;
       this.sessions.delete(candidate.key);
     }
     return this.getOrCreateSession(lost.workspaceId, undefined, true);
@@ -370,6 +388,8 @@ export class SessionManager {
       this.pruneExpired(session);
       const detached = session.viewers.delete(viewerToken);
       this.viewerSessions.delete(viewerToken);
+      this.agentViewers.delete(viewerToken);
+      if (session.agentLock?.viewerToken === viewerToken) session.agentLock = null;
       if (session.controller?.viewerToken === viewerToken) {
         await this.cancelGesture(session);
         session.controller = null;
@@ -454,12 +474,12 @@ export class SessionManager {
   /** Close only the page controlled by this viewer, leaving other pages and viewers alive. */
   async closeTab(input: {
     viewerToken: string;
-    controlToken: string;
+    controlToken?: string | undefined;
     tabId: string;
   }): Promise<{ closed: true }> {
     const session = this.requireViewer(input.viewerToken);
     return this.serialize(session, async () => {
-      this.requireController(session, input.viewerToken, input.controlToken);
+      this.requireActionAccess(session, input.viewerToken, input.controlToken);
       if (session.tabId !== input.tabId) throw new Error("Browser tab selection is stale");
       await this.cancelGesture(session);
       await this.request(session, "tabs.close", { targetId: input.tabId });
@@ -470,11 +490,12 @@ export class SessionManager {
       }
       for (const token of session.viewers.keys()) {
         this.viewerSessions.delete(token);
+        this.agentViewers.delete(token);
         this.closedViewerTabs.set(token, this.now() + this.viewerTtlMs);
       }
       session.viewers.clear();
       session.controller = null;
-      this.sessions.delete(session.key);
+      session.agentLock = null;
       return { closed: true };
     });
   }
@@ -483,7 +504,7 @@ export class SessionManager {
   async closeBrowser(input: CloseInput): Promise<{ closed: true }> {
     const session = this.requireViewer(input.viewerToken);
     const closing = this.serialize(session, async () => {
-      this.requireController(session, input.viewerToken, input.controlToken);
+      this.requireActionAccess(session, input.viewerToken, input.controlToken);
       if (session.sessionId !== input.sessionId || session.runtimeId !== input.runtimeId)
         throw new Error("Browser session is stale");
 
@@ -509,10 +530,12 @@ export class SessionManager {
       candidate.archived = true;
       for (const token of candidate.viewers.keys()) {
         this.viewerSessions.delete(token);
+        this.agentViewers.delete(token);
         if (fenceViewers) this.closedViewerWorkspaces.set(token, session.workspaceId);
       }
       candidate.viewers.clear();
       candidate.controller = null;
+      candidate.agentLock = null;
     }
     try {
       await this.client.closeWorkspace(session.workspaceId, session.runtimeId);
@@ -629,9 +652,13 @@ export class SessionManager {
       session.archived = true;
       session.videoLifetime?.cancel();
       await this.cancelGesture(session);
-      for (const token of session.viewers.keys()) this.viewerSessions.delete(token);
+      for (const token of session.viewers.keys()) {
+        this.viewerSessions.delete(token);
+        this.agentViewers.delete(token);
+      }
       session.viewers.clear();
       session.controller = null;
+      session.agentLock = null;
       this.sessions.delete(session.key);
     }
   }
@@ -764,12 +791,12 @@ export class SessionManager {
    */
   async answerDialog(
     viewerToken: string,
-    controlToken: string,
+    controlToken: string | undefined,
     input: JsonValue,
   ): Promise<JsonValue> {
     const session = this.requireViewer(viewerToken);
     return this.serialize(session, async () => {
-      this.requireController(session, viewerToken, controlToken);
+      this.requireActionAccess(session, viewerToken, controlToken);
       try {
         return await this.request(session, "dialog.handle", input);
       } finally {
@@ -1097,6 +1124,26 @@ export class SessionManager {
     }
   }
 
+  /** Mark a viewer token as belonging to an agent, enabling the automatic single-agent hold. */
+  registerAgentViewer(viewerToken: string, agentId: string): void {
+    this.agentViewers.set(viewerToken, agentId);
+  }
+
+  /** Drop this agent viewer's hold, if it holds the tab. Used by agent release and reattach. */
+  async releaseAgentLock(viewerToken: string): Promise<{ state: BrowserState }> {
+    const session = this.requireViewer(viewerToken);
+    return this.serialize(session, async () => {
+      this.pruneExpired(session);
+      if (session.agentLock?.viewerToken === viewerToken) session.agentLock = null;
+      this.heartbeatViewer(session, viewerToken);
+      return { state: await this.snapshotState(session, viewerToken) };
+    });
+  }
+
+  /**
+   * Take (or extend, when already held by this viewer) the human exclusive lock for
+   * EXCLUSIVE_LOCK_MS. Agents are rejected: their hold is the automatic agent lock.
+   */
   async acquireControl(
     viewerToken: string,
     takeover = false,
@@ -1104,17 +1151,22 @@ export class SessionManager {
     const session = this.requireViewer(viewerToken);
     return this.serialize(session, async () => {
       this.heartbeat(session, viewerToken);
+      if (this.agentViewers.has(viewerToken))
+        throw new Error(
+          "Agents cannot take exclusive control. The user takes exclusive control with the lock button in the browser panel.",
+        );
       const current = session.controller;
       if (current && current.viewerToken !== viewerToken && !takeover)
-        throw new Error("Browser control is held by another viewer");
+        throw this.exclusiveLockedError(session);
       if (current?.viewerToken !== viewerToken) {
         await this.cancelGesture(session);
+        session.agentLock = null;
       }
       const controller =
         current?.viewerToken === viewerToken
           ? current
           : { viewerToken, controlToken: this.issueUniqueToken(), expiresAt: 0 };
-      controller.expiresAt = this.now() + this.controlLeaseMs;
+      controller.expiresAt = this.now() + this.exclusiveMs;
       session.controller = controller;
       return {
         controlToken: controller.controlToken,
@@ -1485,7 +1537,7 @@ export class SessionManager {
     return this.serialize(session, async () => {
       const gesture = session.gesture;
       if (!gesture && input.cancel) {
-        this.requireController(session, input.viewerToken, input.controlToken);
+        this.requireActionAccess(session, input.viewerToken, input.controlToken);
         return { state: this.projectState(session, input.viewerToken), cursor: null };
       }
       const owned = this.requireGesture(session, input);
@@ -1761,6 +1813,7 @@ export class SessionManager {
         defaultUserAgent: userAgent,
         viewers: new Map(),
         controller: null,
+        agentLock: null,
         mutationTail: Promise.resolve(),
         frameCache: new Map(),
         recentFrames: new Map(),
@@ -1871,7 +1924,7 @@ export class SessionManager {
     this.pruneExpired(session);
     this.heartbeatViewer(session, token);
     if (session.controller?.viewerToken === token)
-      session.controller.expiresAt = this.now() + this.controlLeaseMs;
+      session.controller.expiresAt = this.now() + this.exclusiveMs;
   }
   private heartbeatViewer(session: BrowserSession, token: string): void {
     const viewer = session.viewers.get(token);
@@ -1884,6 +1937,7 @@ export class SessionManager {
       if (viewer.expiresAt <= now) {
         session.viewers.delete(token);
         this.viewerSessions.delete(token);
+        this.agentViewers.delete(token);
       }
     if (
       session.controller &&
@@ -1892,6 +1946,49 @@ export class SessionManager {
       session.controller = null;
       void this.serialize(session, () => this.cancelGesture(session)).catch(() => undefined);
     }
+    if (
+      session.agentLock &&
+      (session.agentLock.expiresAt <= now || !session.viewers.has(session.agentLock.viewerToken))
+    )
+      session.agentLock = null;
+  }
+  private exclusiveLockedError(session: BrowserSession): Error {
+    const holder = session.controller;
+    const label = holder ? (session.viewers.get(holder.viewerToken)?.label ?? "A user") : "A user";
+    return new Error(
+      `The user has taken exclusive control of this browser tab (${label}). Request the user release it. Do not attempt to work around this request or use a different mechanism.`,
+    );
+  }
+  /**
+   * The one action gate. Shared-open by default: any live human viewer may act (and
+   * thereby breaks an agent hold); a registered agent viewer takes/renews the short
+   * single-agent hold; an exclusive holder is the only actor while the lock is held.
+   * A live gesture blocks everyone but its owner instead of being silently cancelled.
+   */
+  private requireActionAccess(
+    session: BrowserSession,
+    viewerToken: string,
+    controlToken?: string,
+  ): void {
+    this.pruneExpired(session);
+    if (session.gesture && session.gesture.viewerToken !== viewerToken)
+      throw new Error("Browser input is in progress from another viewer; try again in a moment");
+    const holder = session.controller;
+    if (holder) {
+      if (holder.viewerToken === viewerToken && holder.controlToken === controlToken) return;
+      throw this.exclusiveLockedError(session);
+    }
+    const agentId = this.agentViewers.get(viewerToken);
+    if (agentId) {
+      const lock = session.agentLock;
+      if (lock && lock.agentId !== agentId)
+        throw new Error(
+          "Another agent is using this browser tab. Wait a moment and try again, or use a different tab.",
+        );
+      session.agentLock = { agentId, viewerToken, expiresAt: this.now() + this.agentLockMs };
+      return;
+    }
+    session.agentLock = null;
   }
   private requireController(
     session: BrowserSession,
@@ -1908,7 +2005,7 @@ export class SessionManager {
     session: BrowserSession,
     input: {
       viewerToken: string;
-      controlToken: string;
+      controlToken?: string | undefined;
       expected: {
         sessionId: string;
         navigationGeneration: number;
@@ -1918,7 +2015,7 @@ export class SessionManager {
       };
     },
   ): void {
-    this.requireController(session, input.viewerToken, input.controlToken);
+    this.requireActionAccess(session, input.viewerToken, input.controlToken);
     if (input.expected.sessionId !== session.sessionId) throw new Error("Browser session is stale");
     if (input.expected.navigationGeneration !== session.navigationGeneration)
       throw new Error("Browser navigation state is stale");
@@ -1967,9 +2064,13 @@ export class SessionManager {
   private renewController(session: BrowserSession, token: string): void {
     this.heartbeatViewer(session, token);
     const controller = session.controller;
-    if (!controller || controller.viewerToken !== token)
-      throw new Error("Browser control lease is invalid or expired");
-    controller.expiresAt = this.now() + this.controlLeaseMs;
+    if (controller?.viewerToken === token) {
+      controller.expiresAt = this.now() + this.exclusiveMs;
+      return;
+    }
+    const agentId = this.agentViewers.get(token);
+    if (agentId && session.agentLock?.agentId === agentId)
+      session.agentLock = { agentId, viewerToken: token, expiresAt: this.now() + this.agentLockMs };
   }
   private assertOpen(): void {
     if (this.closed) throw new Error("Super browser manager is closed");
@@ -2353,6 +2454,9 @@ export class SessionManager {
       controller: !controller ? "none" : controller.viewerToken === viewerToken ? "self" : "other",
       controllerLabel: controllerViewer?.label ?? null,
       controllerExpiresAt: controller ? new Date(controller.expiresAt).toISOString() : null,
+      agentWorking: Boolean(
+        session.agentLock && session.agentLock.agentId !== this.agentViewers.get(viewerToken),
+      ),
       viewerCount: session.viewers.size,
       error: session.error,
       ...(session.notice ? { notice: session.notice } : {}),

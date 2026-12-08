@@ -117,7 +117,11 @@ class RemoteBrowserManager {
   }
 
   closeTab(input: CloseTabInput): Promise<CloseTabOutput> {
-    return this.requestBrowser<CloseTabOutput>("tabs.close", input);
+    const { controlToken, ...rest } = input;
+    return this.requestBrowser<CloseTabOutput>("tabs.close", {
+      ...rest,
+      ...(controlToken ? { controlToken } : {}),
+    });
   }
 
   detach(viewerToken: string): Promise<DetachOutput> {
@@ -125,7 +129,11 @@ class RemoteBrowserManager {
   }
 
   close(input: CloseInput): Promise<CloseOutput> {
-    return this.requestBrowser<CloseOutput>("close", input);
+    const { controlToken, ...rest } = input;
+    return this.requestBrowser<CloseOutput>("close", {
+      ...rest,
+      ...(controlToken ? { controlToken } : {}),
+    });
   }
 
   reopen(workspaceId: string): Promise<ReopenOutput> {

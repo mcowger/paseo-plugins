@@ -9,7 +9,7 @@ import { type BrowserRuntimeClient, SessionManager } from "./browser-policy";
 
 /** Exercise the real policy with a deterministic owned runtime; no browser or services are started. */
 async function fixture(
-  timing: { now?: () => number; viewerTtlMs?: number; controlLeaseMs?: number } = {},
+  timing: { now?: () => number; viewerTtlMs?: number; exclusiveMs?: number } = {},
 ) {
   let counter = 0;
   let url = "https://fixture.invalid/";
@@ -913,7 +913,7 @@ describe("owned ordered live input", () => {
       let now = 1_000;
       const state = await fixture({
         now: () => now,
-        ...(expiry === "lease" ? { controlLeaseMs: 1_000 } : { viewerTtlMs: 1_000 }),
+        ...(expiry === "lease" ? { exclusiveMs: 1_000 } : { viewerTtlMs: 1_000 }),
       });
       await state.begin();
       await state.update({ kind: "down", button: "left", clickCount: 1, point: point() }, true);

@@ -766,7 +766,7 @@ describe("agent super-browser authorization", () => {
       agentRequest<{ state: BrowserState }>(supervisor, agentTicket, "navigate", {
         action: { kind: "goto", url: "https://agent-first.example/" },
       }),
-    ).resolves.toMatchObject({ state: { tabId: "page-one", controller: "self" } });
+    ).resolves.toMatchObject({ state: { tabId: "page-one", controller: "none" } });
     expect(owner.states.get("workspace-one")?.url).toBe("https://agent-first.example/");
     expect(secondUrl).toBe("https://changed-second.example/");
 
@@ -786,7 +786,7 @@ describe("agent super-browser authorization", () => {
       agentTicket,
       "acquire-control",
     );
-    expect(agentControl.state.controller).toBe("self");
+    expect(agentControl.state.controller).toBe("none");
     const humanFirstControl = await browserRequest<{ state: BrowserState }>(
       supervisor,
       bridge,
@@ -1133,7 +1133,7 @@ describe("agent super-browser authorization", () => {
 
     await expect(
       agentRequest(supervisor, agentTicket, "acquire-control", { takeover: true }),
-    ).rejects.toThrow("held by another viewer");
+    ).rejects.toThrow(/user has taken exclusive control.*Request the user release it/);
 
     await browserRequest(supervisor, bridge, "release-control", {
       viewerToken: human.viewerToken,
@@ -1147,64 +1147,79 @@ describe("agent super-browser authorization", () => {
 
     await expect(
       agentRequest(supervisor, agentTicket, "navigate", { action: { kind: "reload" } }),
-    ).rejects.toMatchObject({ code: "AUTHENTICATION_FAILED" });
+    ).rejects.toThrow(/Request the user release it\. Do not attempt to work around/);
   });
 
-  it("does not extend agent control through observation or capture", async () => {
+  it("one agent holds the tab briefly; observation does not extend the hold", async () => {
     let now = 1_000;
     const { supervisor, bridge } = createHarness(() => now);
     const agentTicket = ticket("expiry");
     await issueTicket(supervisor, bridge, agentTicket);
     await bindTicket(supervisor, bridge, agentTicket, "agent-one", "workspace-one");
+    const secondTicket = ticket("expiry-second");
+    await issueTicket(supervisor, bridge, secondTicket);
+    await bindTicket(supervisor, bridge, secondTicket, "agent-two", "workspace-one");
     await agentRequest(supervisor, agentTicket, "status");
-    const acquired = await agentRequest<{ state: BrowserState }>(
-      supervisor,
-      agentTicket,
-      "acquire-control",
-    );
-    expect(acquired.state.controller).toBe("self");
+    // Shared control: no acquisition needed before the first action.
+    await agentRequest(supervisor, agentTicket, "navigate", { action: { kind: "reload" } });
+    await agentRequest(supervisor, secondTicket, "status");
+    await expect(
+      agentRequest(supervisor, secondTicket, "navigate", { action: { kind: "reload" } }),
+    ).rejects.toThrow(/Another agent is using this browser tab/);
 
     now = 30_000;
-    expect(
-      stateOf(await agentRequest(supervisor, agentTicket, "capture", { quality: "medium" }))
-        .controller,
-    ).toBe("self");
     supervisor.heartbeat(bridge.bridgeId, bridge.epoch);
-    now = 31_001;
-    expect(stateOf(await agentRequest(supervisor, agentTicket, "status")).controller).toBe("none");
+    // Watching renews only the viewers, never the first agent's hold.
+    await agentRequest(supervisor, agentTicket, "capture", { quality: "medium" });
+    await agentRequest(supervisor, secondTicket, "status");
+    now = 59_000;
+    supervisor.heartbeat(bridge.bridgeId, bridge.epoch);
+    now = 61_002;
+    await expect(
+      agentRequest(supervisor, secondTicket, "navigate", { action: { kind: "reload" } }),
+    ).resolves.toMatchObject({ state: { controller: "none" } });
     await expect(
       agentRequest(supervisor, agentTicket, "navigate", { action: { kind: "reload" } }),
-    ).rejects.toThrow(
-      /lease is invalid or expired\. The agent's browser control lapses after 30 seconds without a control action.*observing the page.*does not renew it.*super_browser_acquire_control/,
-    );
+    ).rejects.toThrow(/Another agent is using this browser tab/);
   });
 
-  it("explains a lapsed control lease on tab close and then reports that no tab is controlled", async () => {
-    let now = 1_000;
-    const { owner, supervisor, bridge } = createHarness(() => now);
+  it("human exclusive lock blocks agent tab close with a release message", async () => {
+    const { owner, supervisor, bridge } = createHarness();
     const original = owner.request.bind(owner);
     owner.request = async (runtime, operation, input) => {
       if (operation === "identity") return { targetId: "page-one", userAgent: "Fake Chromium" };
       return original(runtime, operation, input);
     };
-    const agentTicket = ticket("close-expiry");
+    const agentTicket = ticket("close-locked");
     await issueTicket(supervisor, bridge, agentTicket);
     await bindTicket(supervisor, bridge, agentTicket, "agent-one", "workspace-one");
     await agentRequest(supervisor, agentTicket, "status");
-    await agentRequest(supervisor, agentTicket, "acquire-control");
-
-    now = 30_000;
-    supervisor.heartbeat(bridge.bridgeId, bridge.epoch);
-    now = 31_001;
-    await expect(agentRequest(supervisor, agentTicket, "tabs.close")).rejects.toThrow(
-      /control lapses after 30 seconds.*super_browser_acquire_control/,
+    const human = await browserRequest<{ viewerToken: string; state: BrowserState }>(
+      supervisor,
+      bridge,
+      "attach",
+      { workspaceId: "workspace-one", viewerLabel: "Human" },
+    );
+    const locked = await browserRequest<{ controlToken: string; state: BrowserState }>(
+      supervisor,
+      bridge,
+      "acquire-control",
+      { viewerToken: human.viewerToken, takeover: false },
     );
     await expect(agentRequest(supervisor, agentTicket, "tabs.close")).rejects.toThrow(
-      "Agent does not control a tab",
+      /Request the user release it\. Do not attempt to work around/,
+    );
+    await browserRequest(supervisor, bridge, "release-control", {
+      viewerToken: human.viewerToken,
+      controlToken: locked.controlToken,
+    });
+    // Unlocked, the close reaches the runtime (the fake rejects the operation itself).
+    await expect(agentRequest(supervisor, agentTicket, "tabs.close")).rejects.toThrow(
+      /tabs\.close/,
     );
   });
 
-  it("reselects the same tab and reacquires control after its viewer expires", async () => {
+  it("reselects the same tab and reattaches after its viewer expires", async () => {
     let now = 1_000;
     const { owner, supervisor, bridge } = createHarness(() => now);
     const original = owner.request.bind(owner);
@@ -1225,7 +1240,7 @@ describe("agent super-browser authorization", () => {
       agentRequest(supervisor, agentTicket, "tabs.select", { tabId: "page-one" }),
     ).resolves.toMatchObject({ state: { tabId: "page-one", controller: "none" } });
     await expect(agentRequest(supervisor, agentTicket, "acquire-control")).resolves.toMatchObject({
-      state: { tabId: "page-one", controller: "self" },
+      state: { tabId: "page-one", controller: "none" },
     });
   });
 
@@ -1252,7 +1267,7 @@ describe("agent super-browser authorization", () => {
     ).rejects.toMatchObject({ code: "WORKSPACE_ARCHIVED" });
   });
 
-  it("dispatches agent input only with control and a freshly captured frame", async () => {
+  it("dispatches agent input in shared control with a freshly captured frame", async () => {
     const { owner, supervisor, bridge } = createHarness();
     const agentTicket = ticket("input");
     await issueTicket(supervisor, bridge, agentTicket);
@@ -1267,15 +1282,10 @@ describe("agent super-browser authorization", () => {
     } as JsonValue;
 
     await agentRequest(supervisor, agentTicket, "status");
-    await expect(agentRequest(supervisor, agentTicket, "input", click)).rejects.toMatchObject({
-      code: "AUTHENTICATION_FAILED",
-    });
-    expect(owner.operations).not.toContain("mouse.down");
-
-    await agentRequest(supervisor, agentTicket, "acquire-control");
     await expect(agentRequest(supervisor, agentTicket, "input", click)).rejects.toThrow(
       "Capture a frame before sending input",
     );
+    expect(owner.operations).not.toContain("mouse.down");
     await agentRequest(supervisor, agentTicket, "capture", { quality: "medium" });
     const result = await agentRequest<{ state: BrowserState }>(
       supervisor,
@@ -1283,7 +1293,7 @@ describe("agent super-browser authorization", () => {
       "input",
       click,
     );
-    expect(result.state.controller).toBe("self");
+    expect(result.state.controller).toBe("none");
     expect(owner.operations.filter((op) => op.startsWith("mouse."))).toEqual([
       "mouse.move",
       "mouse.down",

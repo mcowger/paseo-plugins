@@ -74,7 +74,11 @@ import {
   isControlRequestCurrent,
 } from "./browser-control-request";
 import { BrowserDialogBody } from "./browser-dialog-body";
-import { type EmulationSelection, matchingResolutionPresetId } from "./browser-emulation-mode";
+import {
+  type EmulationSelection,
+  matchingResolutionPresetId,
+  selectionFlipsMobile,
+} from "./browser-emulation-mode";
 import { getFillViewportResolution } from "./browser-fill-viewport";
 import type { FrameCandidate } from "./browser-frame-buffer";
 import { BrowserFrameImage } from "./browser-frame-image";
@@ -763,12 +767,24 @@ export function SuperBrowserPanel({
       mutationFailed(error);
     },
   });
+  // Set only by an explicit emulation toggle that flips desktop<->mobile; consumed
+  // on this mutation's settlement to reload once in the new mode. The preset RPC
+  // itself never reloads (picker/agent/draft semantics stay page-state preserving).
+  const emulationReloadPendingRef = useRef(false);
   const deviceMutation = useBrowserScopedMutation({
     identity: mutationIdentity,
     currentIdentity: currentMutationIdentity,
     mutationFn: applyDevicePreset,
-    onSuccess: (result) => mutationSucceeded(result.state),
-    onError: mutationFailed,
+    onSuccess: (result) => {
+      mutationSucceeded(result.state);
+      if (!emulationReloadPendingRef.current) return;
+      emulationReloadPendingRef.current = false;
+      controlledActionsRef.current?.navigate("reload");
+    },
+    onError: (error) => {
+      emulationReloadPendingRef.current = false;
+      mutationFailed(error);
+    },
   });
   // Upstream's settlement gate protects discrete key controls and native text fallback.
   // Continuous gestures retain their own ordered channel without waiting per event.
@@ -839,10 +855,12 @@ export function SuperBrowserPanel({
     if (isBrowserClosedError(captureQuery.error) || isBrowserClosedError(video.error))
       setBrowserClosed(true);
   }, [captureQuery.error, video.error]);
+  // Shared-open by default: any live viewer may act unless another viewer holds
+  // the exclusive lock (controller "other"). "self" means this viewer holds it.
   const canControl = Boolean(
     viewerToken &&
-      controlToken &&
-      state?.controller === "self" &&
+      state &&
+      state.controller !== "other" &&
       (!selectedTabId || state.tabId === selectedTabId) &&
       !viewingExpired,
   );
@@ -913,15 +931,16 @@ export function SuperBrowserPanel({
     if (
       viewingExpired ||
       !viewer ||
-      !controlToken ||
       !current ||
-      current.controller !== "self" ||
+      current.controller === "other" ||
       (selectedTabId && current.tabId !== selectedTabId)
     )
       return null;
+    const exclusiveSelf = current.controller === "self";
+    if (exclusiveSelf && !controlToken) return null;
     return {
       viewerToken: viewer,
-      controlToken,
+      ...(exclusiveSelf && controlToken ? { controlToken } : {}),
       expected: {
         sessionId: current.sessionId,
         navigationGeneration: current.navigationGeneration,
@@ -960,7 +979,7 @@ export function SuperBrowserPanel({
   const requireControlContext = useCallback(() => {
     const context = controlContext();
     if (!context) {
-      setOperationError("Take control before changing the browser.");
+      setOperationError("Take the exclusive lock before changing the browser.");
       return null;
     }
     return context;
@@ -1343,6 +1362,7 @@ export function SuperBrowserPanel({
     enabled: automaticDensityEnabled,
     canChange:
       canControl &&
+      state?.controller === "self" &&
       !activeInput &&
       !anyMutationPending &&
       !followingNeedsResize &&
@@ -1373,6 +1393,13 @@ export function SuperBrowserPanel({
       const context = requireControlContext();
       if (!context || anyMutationPending) return;
       inputLifecycle.bump();
+      // An explicit device switch applies the preset's native display; fill-following
+      // would immediately resize it back to this panel with preserveEmulation.
+      if (!selection.preserveDisplay) setFillViewportScope(null);
+      emulationReloadPendingRef.current = selectionFlipsMobile(
+        stateRef.current?.devicePresetId ?? null,
+        selection,
+      );
       deviceMutation.mutate({ ...context, ...selection });
     },
     [requireControlContext, anyMutationPending, inputLifecycle, deviceMutation],
@@ -1607,24 +1634,36 @@ export function SuperBrowserPanel({
       : "No frame";
 
   let controlAction: ReactNode = null;
-  if (state?.controller === "self" && controlToken) {
+  if (state?.controller === "self") {
     controlAction = (
-      <ControlButton
-        styles={styles}
-        theme={theme}
-        label="Release"
-        icon="LogOut"
-        iconOnly
-        disabled={anyMutationPending}
-        onPress={release}
-      />
+      <>
+        <ControlButton
+          styles={styles}
+          theme={theme}
+          label="Extend exclusive lock"
+          icon="Lock"
+          iconOnly
+          primary
+          disabled={!viewerToken || anyMutationPending}
+          onPress={() => takeControl(false)}
+        />
+        <ControlButton
+          styles={styles}
+          theme={theme}
+          label="Release exclusive lock"
+          icon="LogOut"
+          iconOnly
+          disabled={!controlToken || anyMutationPending}
+          onPress={release}
+        />
+      </>
     );
   } else if (state?.controller === "other") {
     controlAction = (
       <ControlButton
         styles={styles}
         theme={theme}
-        label="Take over"
+        label="Take exclusive lock (take over)"
         icon="Crown"
         iconOnly
         danger
@@ -1637,8 +1676,8 @@ export function SuperBrowserPanel({
       <ControlButton
         styles={styles}
         theme={theme}
-        label={state?.controller === "self" ? "Reacquire" : "Take control"}
-        icon="MousePointer2"
+        label="Take exclusive lock"
+        icon="Lock"
         iconOnly
         primary
         disabled={!viewerToken || anyMutationPending}
@@ -1712,14 +1751,18 @@ export function SuperBrowserPanel({
           !tabMutationPending &&
           (tabsQuery.data?.tabs.length ?? 0) < MAX_BROWSER_TABS
         }
-        canClose={
-          Boolean(viewerToken) && !tabMutationPending && (tabsQuery.data?.tabs.length ?? 0) > 1
-        }
+        canClose={Boolean(viewerToken) && !tabMutationPending}
         onSelect={setSelectedTabId}
         onCreate={() => void createBrowserTab()}
-        onClose={() =>
-          requestControlled("close this tab", () => controlledActionsRef.current?.closeTab())
-        }
+        onClose={() => {
+          if ((tabsQuery.data?.tabs.length ?? 0) <= 1) {
+            setOperationError(
+              "This is the only tab, so it cannot be closed on its own. Open another tab first, or use “Close super browser” in the browser menu to close everything.",
+            );
+            return;
+          }
+          requestControlled("close this tab", () => controlledActionsRef.current?.closeTab());
+        }}
       />
 
       <View style={styles.chrome}>

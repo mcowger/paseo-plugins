@@ -5,7 +5,7 @@ import type { BrowserFrameAuthority } from "../shared/browser-video";
 import { SessionManager } from "./browser-policy";
 
 /** One owned document and injected elapsed clock make publication boundaries observable. */
-async function fixture() {
+async function fixture(options: { viewerTtlMs?: number } = {}) {
   let clock = 1_000;
   let monotonicClock = 1_000;
   let ids = 0;
@@ -17,6 +17,7 @@ async function fixture() {
     monotonicNow: () => monotonicClock,
     validateWorkspace: async () => true,
     issueToken: () => String(++ids).padStart(32, "0"),
+    ...(options.viewerTtlMs === undefined ? {} : { viewerTtlMs: options.viewerTtlMs }),
     client: {
       connect: async () => ({ epoch: 1 }),
       ensureWorkspace: async (workspaceId) => ({
@@ -256,15 +257,16 @@ it("refuses bridge replacement during movement before any button press", async (
   }
 });
 
-it("does not extend a control lease while a discrete action is awaiting native work", async () => {
-  const f = await fixture();
+it("an exclusive lock lapsing during a discrete action falls back to shared control", async () => {
+  const f = await fixture({ viewerTtlMs: 900_000 });
   try {
     const capture = await f.capture();
     f.intercept((operation) => {
-      if (operation === "mouse.move") f.advance(30_000);
+      if (operation === "mouse.move") f.advance(300_000);
     });
-    await expect(f.send(capture, click)).rejects.toThrow("control lease");
-    expect(f.calls).not.toContain("mouse.down");
+    const result = await f.send(capture, click);
+    expect(f.calls).toContain("mouse.down");
+    expect(result.state.controller).toBe("none");
   } finally {
     f.manager.disconnect();
   }

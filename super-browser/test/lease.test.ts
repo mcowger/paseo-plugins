@@ -161,7 +161,7 @@ function createManager(
     client: client as unknown as SupervisorClient,
     validateWorkspace: async (workspaceId) => workspaceId.startsWith("workspace-"),
     issueToken: () => `token_${String(++token).padStart(40, "0")}`,
-    controlLeaseMs: 1_000,
+    exclusiveMs: 1_000,
     viewerTtlMs: 10_000,
     ...options,
   });
@@ -314,7 +314,7 @@ describe("SessionManager control leases", () => {
 
     const firstControl = await manager.acquireControl(first.viewerToken, false);
     await expect(manager.acquireControl(second.viewerToken, false)).rejects.toThrow(
-      "held by another viewer",
+      /exclusive control/,
     );
     const secondControl = await manager.acquireControl(second.viewerToken, true);
     expect(secondControl.state.controller).toBe("self");
@@ -325,7 +325,7 @@ describe("SessionManager control leases", () => {
         expected: expected(firstControl.state),
         action: { kind: "reload" },
       }),
-    ).rejects.toThrow("lease is invalid or expired");
+    ).rejects.toThrow(/exclusive control/);
 
     manager.disconnect();
     expect(client.disconnected).toBe(true);
@@ -611,7 +611,7 @@ describe("SessionManager control leases", () => {
         sessionId: first.state.sessionId,
         runtimeId: first.state.runtimeId!,
       }),
-    ).rejects.toThrow("control lease");
+    ).rejects.toThrow(/exclusive control/);
     expect(client.workspaces.get("workspace-close")?.stopped).toBe(false);
 
     await expect(

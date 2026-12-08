@@ -9,13 +9,14 @@ import type { createStyles } from "./browser-panel-styles";
 /** Use the live selected-tab state when available, and the tab snapshot otherwise. */
 function controllerSummary(tab: BrowserTab, selectedState: BrowserState | null): string {
   if (selectedState) {
-    if (selectedState.controller === "self") return "You control";
+    const agent = selectedState.agentWorking ? " · agent working" : "";
+    if (selectedState.controller === "self") return `You locked this tab${agent}`;
     if (selectedState.controller === "other") {
-      return `${selectedState.controllerLabel ?? "Another viewer"} controls`;
+      return `${selectedState.controllerLabel ?? "Another viewer"} locked this tab${agent}`;
     }
-    return "No controller";
+    return `Shared control${agent}`;
   }
-  return tab.controllerLabel ? `${tab.controllerLabel} controls` : "No controller";
+  return tab.controllerLabel ? `${tab.controllerLabel} locked this tab` : "Shared control";
 }
 
 /** Show compact per-tab presence while keeping control actions on the selected tab only. */
@@ -93,7 +94,11 @@ export function BrowserTabs({
                   <ChromeIconButton
                     styles={styles}
                     theme={theme}
-                    label="Close selected browser tab"
+                    label={
+                      tabs.length <= 1
+                        ? "Close selected browser tab (only tab — open another tab first)"
+                        : "Close selected browser tab"
+                    }
                     icon="X"
                     disabled={!currentState || !canClose}
                     onPress={onClose}

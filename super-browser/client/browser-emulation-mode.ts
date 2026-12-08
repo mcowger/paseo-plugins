@@ -4,24 +4,12 @@ import type { BrowserState } from "../shared/browser";
 import { DEVICE_PRESETS, type DevicePresetId } from "../shared/device-presets";
 
 export type BrowserEmulationMode = "desktop" | "mobile";
-export type EmulationSelection = { presetId: DevicePresetId; preserveDisplay: true };
+export type EmulationSelection = { presetId: DevicePresetId; preserveDisplay?: boolean };
 interface LocalDevice {
   platform: "ios" | "android" | "web";
   userAgent?: string;
   mobile?: boolean;
   maxTouchPoints?: number;
-}
-
-/** Compact layout can mean a narrow desktop window, so it never determines device identity. */
-export function localEmulationMode(device: LocalDevice): BrowserEmulationMode {
-  if (device.platform !== "web") return "mobile";
-  if (
-    device.mobile === true ||
-    (/Macintosh/i.test(device.userAgent ?? "") && (device.maxTouchPoints ?? 0) > 1) ||
-    /Android|iPhone|iPad|iPod|Mobile/i.test(device.userAgent ?? "")
-  )
-    return "mobile";
-  return "desktop";
 }
 
 /** Browser hints are local presentation facts, not remote browser or authentication data. */
@@ -63,16 +51,26 @@ export function matchingResolutionPresetId(
     : null;
 }
 
-/** One device default per mounted host/workspace; later explicit choices survive releasing control. */
+/** Only an explicit desktop<->mobile switch reloads: the page must re-evaluate UA/layout at the
+ * new mode. The automatic preserveDisplay default and same-mode switches never discard page state. */
+export function selectionFlipsMobile(
+  currentPresetId: DevicePresetId | null,
+  selection: EmulationSelection,
+): boolean {
+  return (
+    selection.preserveDisplay !== true &&
+    selectionMode(currentPresetId) !== selectionMode(selection.presetId)
+  );
+}
+
+/** Remembered behavior profile per mode for this mounted host/workspace; explicit choices survive releasing the lock. */
 export function createEmulationChoices(device: LocalDevice) {
-  const defaultMode = localEmulationMode(device);
   const mobilePreset: DevicePresetId =
     device.platform === "ios" ||
     /iPhone|iPad|iPod/i.test(device.userAgent ?? "") ||
     (/Macintosh/i.test(device.userAgent ?? "") && (device.maxTouchPoints ?? 0) > 1)
       ? "iphone-15-pro"
       : "pixel-7-sharp";
-  let initialized = false;
   const profiles: Record<BrowserEmulationMode, DevicePresetId> = {
     desktop: "desktop-chrome",
     mobile: mobilePreset,
@@ -81,17 +79,10 @@ export function createEmulationChoices(device: LocalDevice) {
     remember(presetId: DevicePresetId | null) {
       if (presetId) profiles[selectionMode(presetId)] = presetId;
     },
-    claimDefault(currentMode: BrowserEmulationMode): EmulationSelection | null {
-      if (initialized) return null;
-      initialized = true;
-      return currentMode === defaultMode
-        ? null
-        : { presetId: profiles[defaultMode], preserveDisplay: true };
-    },
+    /** Explicit toggle is a device switch: native viewport and capture density, not just UA/touch flags at the current desktop size. */
     toggle(currentMode: BrowserEmulationMode): EmulationSelection {
       return {
         presetId: profiles[currentMode === "mobile" ? "desktop" : "mobile"],
-        preserveDisplay: true,
       };
     },
   };

@@ -30,7 +30,7 @@ export function BrowserControlDialog({
   const takeover = state?.controller === "other";
   return (
     <Modal
-      title={takeover ? "Take over control?" : "Take control?"}
+      title={takeover ? "Take over the exclusive lock?" : "Renew your exclusive lock?"}
       icon={<Icon name="MousePointer2" size={18} color={theme.colors.foreground} />}
       open={request !== null}
       onOpenChange={(open) => {
@@ -52,7 +52,7 @@ export function BrowserControlDialog({
               <ControlButton
                 styles={styles}
                 theme={theme}
-                label={takeover ? "Take over" : "Take control"}
+                label={takeover ? "Take over" : "Renew lock"}
                 primary
                 disabled={pending || !request || !available}
                 onPress={onConfirm}
@@ -61,9 +61,9 @@ export function BrowserControlDialog({
           }
         >
           {takeover
-            ? `${state?.controllerLabel ?? "Another viewer"} controls this tab. Taking over will interrupt their input. `
-            : "This tab is in observation mode. "}
-          Take control to {request?.label}.
+            ? `${state?.controllerLabel ?? "Another viewer"} holds the exclusive lock on this tab. Taking over locks agents and other viewers out instead. `
+            : "Your exclusive lock needs renewing. "}
+          Continue to {request?.label}.
         </BrowserDialogBody>
       </Modal.Content>
     </Modal>

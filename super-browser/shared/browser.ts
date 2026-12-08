@@ -81,6 +81,7 @@ export const browserStateSchema = z.object({
   controller: z.enum(["none", "self", "other"]),
   controllerLabel: z.string().max(64).nullable(),
   controllerExpiresAt: z.string().datetime().nullable(),
+  agentWorking: z.boolean().optional(),
   viewerCount: z.number().int().nonnegative(),
   error: z.string().max(2_048).nullable(),
   notice: z.string().max(256).optional(),
@@ -136,7 +137,7 @@ export const closeBrowserTabRpc = defineRpc({
   name: "super-browser.tabs.close",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     tabId: browserTabIdSchema,
   }),
   output: z.object({ closed: z.literal(true) }),
@@ -153,7 +154,7 @@ export const closeBrowserRpc = defineRpc({
   name: "super-browser.close",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     sessionId: opaqueTokenSchema,
     runtimeId: runtimeIdSchema,
   }),
@@ -240,7 +241,7 @@ export const navigateBrowserRpc = defineRpc({
   name: "super-browser.navigate",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     expected: expectedStateSchema,
     action: z.discriminatedUnion("kind", [
       z.object({
@@ -259,7 +260,7 @@ export const resizeBrowserRpc = defineRpc({
   name: "super-browser.viewport.resize",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     expected: expectedStateSchema,
     viewport: viewportSchema,
     /** Panel following changes layout size without resetting device behavior or density. */
@@ -275,7 +276,7 @@ export const setCaptureDensityRpc = defineRpc({
   name: "super-browser.capture.density",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     expected: expectedStateSchema,
     density: captureDensitySchema,
   }),
@@ -286,7 +287,7 @@ export const applyDevicePresetRpc = defineRpc({
   name: "super-browser.device.apply",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     expected: expectedStateSchema,
     presetId: devicePresetIdSchema,
     /** Mode-only changes retain current CSS dimensions and JPEG capture density. */
@@ -359,7 +360,7 @@ export const sendBrowserInputRpc = defineRpc({
   name: "super-browser.input",
   input: z.object({
     viewerToken: opaqueTokenSchema,
-    controlToken: opaqueTokenSchema,
+    controlToken: opaqueTokenSchema.optional(),
     expected: expectedStateSchema,
     target: targetFrameSchema,
     event: browserInputEventSchema,
@@ -498,7 +499,7 @@ export type BrowserGestureEvent = z.output<typeof browserGestureEventSchema>;
 
 const gestureContextSchema = z.object({
   viewerToken: opaqueTokenSchema,
-  controlToken: opaqueTokenSchema,
+  controlToken: opaqueTokenSchema.optional(),
   expected: expectedStateSchema.extend({ runtimeId: runtimeIdSchema, bridgeEpoch: epochSchema }),
 });
 const gestureContinuationSchema = gestureContextSchema.extend({

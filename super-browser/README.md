@@ -10,8 +10,8 @@ pages with connected Paseo clients and workspace agents. It uses a plugin-owned,
 
 Each browser tab is a real page in the same Chromium profile, so tabs share site logins and cookies.
 Each client and agent selects a tab independently. Viewers of the same tab share its live page,
-navigation and control state. Human control remains server-authoritative and takes priority over
-agent input on that tab.
+navigation and control state. Control is shared by default; a human-held exclusive lock takes
+priority over agent input on that tab.
 
 ## Demo
 
@@ -39,8 +39,8 @@ organization names.
 - A workspace can have up to eight tabs. Each tab has its own page, capture stream, viewport and
   controller. Selecting a tab affects only the selecting viewer or agent. Closing a tab removes it
   for every participant viewing it; the last tab stays open until the browser is closed.
-- Viewers can select a browser action while observing. A dialog offers control, names the current
-  controller when a takeover is needed, and continues the selected action after control is granted.
+- Viewers can act immediately in shared control. If another viewer holds the exclusive lock, a
+  dialog offers a takeover and continues the selected action after the lock is granted.
   Closing a tab or browser still requires its own confirmation. Actions that need a fresh frame wait
   for one before sending input.
 - The plugin owns `agent-browser` version `0.45.0`, its IPC directory, and the Chromium executable.
@@ -233,9 +233,11 @@ Agents can read and act on the page without screenshots:
   access** guards); until it is on, the tool does not exist on agents' tools.
 
 Each adapter launch receives an opaque credential bound to its workspace. It cannot use that
-credential to operate another workspace's browser. Agent input follows human-priority control: an
-agent cannot force a takeover while a human viewer holds control of the same tab. The human must
-release control or the lease must expire before agent input can proceed on that tab.
+credential to operate another workspace's browser. Control is shared by default: humans and
+agents may act on the same tab without taking turns. A human can take an exclusive lock (five
+minutes, extendable by clicking again, releasable at will) that rejects agent actions with a
+request to ask the user for release. Separately, the first agent to act on a tab holds it
+briefly against other agents only; a human action always breaks that hold.
 
 The provider launches the stdio adapter on the Paseo daemon host, beside the daemon-owned browser
 runtime. Web, desktop, and mobile clients never own or host the adapter or Chromium, and a client
@@ -415,10 +417,11 @@ User-supplied `AGENT_BROWSER_*` variables are deliberately ignored.
   disabled. Initial human admission and agent commands use the painted frame;
   admitted human input retains its qualified geometry while pixels catch up.
   Obsolete image callbacks cannot replace the displayed frame.
-- Status row: session state, viewer count, controller, and lease expiry.
+- Status row: session state, viewer count, and who (if anyone) holds the exclusive lock.
 - Returning after viewer expiry reattaches viewing once automatically while preserving the
-  page. Expired control is cleared; take control again to send input. Expected expiry is not
-  shown as an action failure; a failed reattachment still offers manual retry.
+  page. An expired exclusive lock lapses back to shared control, so no action is needed to
+  keep viewing or acting. Expected expiry is not shown as an action failure; a failed
+  reattachment still offers manual retry.
 - Clicking a link or submitting a form may navigate before its input reply arrives. A completed
   input returns the new viewing state without a false failure or repeating the action.
   Replaced controls, targets and uncertain sends remain rejected.
@@ -431,8 +434,8 @@ User-supplied `AGENT_BROWSER_*` variables are deliberately ignored.
   receipts report missing-or-revoked without inventing an age. These diagnostics contain
   no page content or authority identifiers and do not authorize replay. Initial frame
   admission still expires after five seconds.
-- Human control: **Take control**, **Release**, and **Take over** for explicit handoff. Agent MCP
-  calls have no forced-takeover operation.
+- Human lock: **Take exclusive lock**, **Extend exclusive lock**, **Release exclusive lock**, and
+  **Take exclusive lock (take over)** when someone else holds it. Agent MCP calls can never take it.
 - With control, mouse movement forwards real hover effects and standard browser cursor changes.
   Wheel scrolling stays inside the browser canvas; held drags update before release. Leaving the
   canvas clears remote hover, while dragging beyond its edges still releases the held button.
@@ -458,12 +461,11 @@ User-supplied `AGENT_BROWSER_*` variables are deliberately ignored.
   the focused page field when you choose Done. Native phones have no live software-keyboard
   relay; compact web also keeps canvas typing. Extra keys remain available in Send keys.
 - Local plain-text paste is forwarded; remote copy/cut are not synchronized to the local clipboard.
-- The address-bar mobile toggle changes shared emulation while preserving the current display
-  dimensions and capture density. Choose a resolution explicitly to change the display.
-  Your device default applies the first time you take control, never while observing, and
-  also preserves the current display. Narrow desktop layouts do not count as phones.
+- The address-bar mobile toggle applies the remembered device profile at its native display
+  size and reloads the page when switching between desktop and mobile. Merely viewing never
+  changes emulation. Narrow desktop layouts do not count as phones.
 - The mobile address field keeps a full text line with compact padding. Read-only addresses
-  stay legible while observing; taking control is still required to edit or navigate.
+  stay legible while observing; editing and navigating work immediately in shared control.
 - Mode changes preserve the current page and unsaved fields. Sites that select layouts only
   at page load may need an explicit Reload. There are no click, swipe or scroll mode controls.
 
