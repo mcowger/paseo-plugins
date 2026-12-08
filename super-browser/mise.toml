@@ -1,0 +1,38 @@
+# Real-Chromium gates. `mise run smoke` stages Chromium and agent-browser into the repo-local
+# PASEO_HOME below, then runs every gate. test:tabs and test:video need explicit runtime paths, so
+# their tasks resolve them from the newest prepared runtime after preparation has run.
+[env]
+PASEO_HOME = "{{config_root}}/.test-env/paseo-home"
+
+[tasks.prepare]
+description = "Stage Chromium and agent-browser into the repo-local PASEO_HOME"
+run = "npm run prepare:runtime"
+
+[tasks.smoke-basic]
+description = "Run the smoke gate (uses the prepared runtime in PASEO_HOME)"
+depends = ["prepare"]
+run = "npm run test:smoke"
+
+[tasks.smoke-tabs]
+description = "Run the tabs gate"
+depends = ["prepare"]
+run = '''
+runtime=$(ls -td "$PASEO_HOME"/plugin-data/super-browser/.runtime-* | head -1)
+PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY="$runtime/node_modules/.bin/agent-browser" \
+PASEO_SUPER_BROWSER_CHROMIUM_EXECUTABLE="$runtime/chromium/chrome" \
+npm run test:tabs
+'''
+
+[tasks.smoke-video]
+description = "Run the encoded-video gate"
+depends = ["prepare"]
+run = '''
+runtime=$(ls -td "$PASEO_HOME"/plugin-data/super-browser/.runtime-* | head -1)
+PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY="$runtime/node_modules/.bin/agent-browser" \
+PASEO_SUPER_BROWSER_CHROMIUM_EXECUTABLE="$runtime/chromium/chrome" \
+npm run test:video
+'''
+
+[tasks.smoke]
+description = "Run every real-Chromium gate"
+depends = ["smoke-basic", "smoke-tabs", "smoke-video"]

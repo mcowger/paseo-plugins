@@ -15,7 +15,8 @@
   "pluginVersions": {
     "enterprise-usage": "0.18.1",
     "worktrunk-fresh": "0.18.0",
-    "frp-tunnel": "0.19.0"
+    "frp-tunnel": "0.19.0",
+    "super-browser": "0.19.1"
   },
   "plugins": [
     "enterprise-usage",
@@ -26,6 +27,7 @@
     "plexus-activity",
     "paseo-turn-speed",
     "worktrunk-fresh",
-    "frp-tunnel"
+    "frp-tunnel",
+    "super-browser"
   ]
 }

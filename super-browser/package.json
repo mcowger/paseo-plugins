@@ -1,0 +1,47 @@
+{
+  "name": "super-browser",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "One real Chromium session per Paseo workspace, shared live across every connected client, with agent browser tools",
+  "keywords": [
+    "browser",
+    "chromium",
+    "coding-agents",
+    "paseo",
+    "paseo-plugin",
+    "remote-browser"
+  ],
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:smoke": "vitest run --config vitest.smoke.config.ts",
+    "test:tabs": "vitest run --config vitest.gated.config.ts test/browser-tabs.smoke.test.ts",
+    "test:video": "vitest run --config vitest.gated.config.ts test/video.smoke.test.ts",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "agent-browser": "0.45.0",
+    "esbuild": "0.28.2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@getpaseo/client": "0.19.1",
+    "@getpaseo/plugin": "0.19.1",
+    "@getpaseo/protocol": "0.19.1",
+    "@tanstack/react-query": "^5.102.3",
+    "@types/node": "^24.10.1",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.6"
+  }
+}
