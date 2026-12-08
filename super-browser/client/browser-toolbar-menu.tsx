@@ -4,16 +4,18 @@
  * host internals. Placement stays inside the pane, including compact clients.
  */
 import type { PluginHostProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+  BackHandler,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { browserMenuPlacement, type MenuRect } from "./browser-menu-placement";
 import { bindBrowserToolbarMenuWeb, focusBrowserMenuTrigger } from "./browser-toolbar-menu-web";
 import { type BrowserSubmenu, BrowserToolbarSubmenu } from "./browser-toolbar-submenu";
@@ -48,6 +50,8 @@ export interface BrowserToolbarMenuProps {
   compact: boolean;
   paneRef: RefObject<View | null>;
   anchorRef: RefObject<View | null>;
+  /** Pane-relative anchor rect from layout events; measurement is unreliable on native hosts. */
+  anchorRect: MenuRect | null;
   paneSize: { width: number; height: number };
   /** Estimated body height; overflow remains scrollable instead of growing outside the pane. */
   preferredHeight: number;
@@ -58,41 +62,34 @@ export interface BrowserToolbarMenuProps {
   onSubmenuOpen?(): void;
 }
 
-/** Measure after layout, reject obsolete callbacks, and re-anchor on pane resizing. */
+/** Place from layout-derived anchor rects; recomputes on pane or anchor resize. */
 export function BrowserToolbarMenu(props: BrowserToolbarMenuProps) {
   const compact = props.compact || Platform.OS !== "web";
   const previousSubmenu = useRef<BrowserSubmenu | undefined>(undefined);
-  const [placement, setPlacement] = useState<MenuRect | null>(null);
   const menuRef = useRef<View | null>(null);
   const overlayRef = useRef<View | null>(null);
   const current = useRef(props);
   current.current = props;
-  useLayoutEffect(() => {
-    let active = true;
-    props.paneRef.current?.measureInWindow((paneX, paneY) => {
-      if (!active) return;
-      props.anchorRef.current?.measureInWindow((x, y, width, height) => {
-        if (!active) return;
-        setPlacement(
-          browserMenuPlacement(
-            props.paneSize,
-            { x: x - paneX, y: y - paneY, width, height },
-            compact && props.submenu ? props.submenu.preferredHeight + 52 : props.preferredHeight,
-          ),
-        );
-      });
-    });
-    return () => {
-      active = false;
-    };
+  const windowSize = useWindowDimensions();
+  const placement = useMemo(() => {
+    const pane =
+      props.paneSize.width > 16 && props.paneSize.height > 16
+        ? props.paneSize
+        : { width: windowSize.width, height: windowSize.height };
+    const anchor = props.anchorRect ?? { x: pane.width - 52, y: 88, width: 40, height: 40 };
+    return browserMenuPlacement(
+      pane,
+      anchor,
+      compact && props.submenu ? props.submenu.preferredHeight + 52 : props.preferredHeight,
+    );
   }, [
-    props.paneRef,
-    props.anchorRef,
-    props.paneSize.width,
-    props.paneSize.height,
+    props.anchorRect,
+    props.paneSize,
+    windowSize.width,
+    windowSize.height,
     props.preferredHeight,
     compact,
-    Boolean(props.submenu),
+    props.submenu,
   ]);
 
   useEffect(() => {
@@ -124,6 +121,45 @@ export function BrowserToolbarMenu(props: BrowserToolbarMenuProps) {
     return () => subscription.remove();
   }, []);
 
+  // Native hosts do not paint the inline absolute overlay (the anchored menu is
+  // invisible on iOS while its glyph shows selected), so compact clients get the
+  // host modal surface instead; web keeps the anchored dropdown.
+  if (compact) {
+    return (
+      <Modal
+        title={props.title}
+        open
+        onOpenChange={(open) => {
+          if (!open) props.onClose();
+        }}
+      >
+        <Modal.Content>
+          <ScrollView
+            style={{ maxHeight: windowSize.height * 0.75 }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={STYLES.content}
+          >
+            {props.submenu ? (
+              <>
+                <BrowserMenuItem
+                  theme={props.theme}
+                  compact
+                  label="Back"
+                  icon="ChevronLeft"
+                  onPress={props.submenu.onBack}
+                />
+                <BrowserMenuHeading theme={props.theme}>{props.submenu.title}</BrowserMenuHeading>
+                {props.submenu.children}
+              </>
+            ) : (
+              props.children
+            )}
+          </ScrollView>
+        </Modal.Content>
+      </Modal>
+    );
+  }
+
   return (
     <View ref={overlayRef} style={STYLES.overlay} accessibilityViewIsModal>
       <Pressable
@@ -147,13 +183,18 @@ export function BrowserToolbarMenu(props: BrowserToolbarMenuProps) {
               top: placement.y,
               width: placement.width,
               maxHeight: placement.height,
+              ...(compact ? { height: placement.height } : {}),
               borderColor: props.theme.colors.border,
               backgroundColor: props.theme.colors.surface1,
             },
           ]}
         >
           <ScrollView
-            style={{ maxHeight: placement.height - 2, borderRadius: 8, overflow: "hidden" }}
+            style={{
+              ...(compact ? { height: placement.height - 2 } : { maxHeight: placement.height - 2 }),
+              borderRadius: 8,
+              overflow: "hidden",
+            }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={STYLES.content}
           >

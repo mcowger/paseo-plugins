@@ -129,6 +129,13 @@ interface Size {
   height: number;
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface ControlledActions {
   navigate(action: "back" | "forward" | "reload" | "goto", url?: string): void;
   applyViewport(): void;
@@ -322,6 +329,28 @@ export function SuperBrowserPanel({
   const displayAnchorRef = useRef<View | null>(null);
   const actionsAnchorRef = useRef<View | null>(null);
   const [paneSize, setPaneSize] = useState<Size>({ width: 0, height: 0 });
+  // Anchor geometry comes from layout events, not measureInWindow: native hosts
+  // (iOS/Fabric) may never answer measurement for these wrapper views, which
+  // left placement null and the menu invisible. Offsets accumulate pane <- chrome
+  // <- address row <- anchor wrapper, matching the view hierarchy below.
+  const [chromeOffset, setChromeOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [addressRowOffset, setAddressRowOffset] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [displayAnchorLayout, setDisplayAnchorLayout] = useState<Rect | null>(null);
+  const [actionsAnchorLayout, setActionsAnchorLayout] = useState<Rect | null>(null);
+  const toPaneRect = (layout: Rect | null): Rect | null =>
+    layout
+      ? {
+          x: chromeOffset.x + addressRowOffset.x + layout.x,
+          y: chromeOffset.y + addressRowOffset.y + layout.y,
+          width: layout.width,
+          height: layout.height,
+        }
+      : null;
+  const displayAnchorRect = toPaneRect(displayAnchorLayout);
+  const actionsAnchorRect = toPaneRect(actionsAnchorLayout);
   const panelScope = `${host.id}/${workspaceId}`;
   const [fillViewportScope, setFillViewportScope] = useState<string | null>(null);
   const fillViewportEnabled = fillViewportScope === panelScope;
@@ -1470,13 +1499,17 @@ export function SuperBrowserPanel({
 
   /** Close only the controlled page; other tabs and their viewers stay attached. */
   const confirmCloseSelectedTab = async () => {
-    const viewerToken = activeViewerTokenRef.current;
+    const context = requireControlContext();
     const tabId = selectedTabId ?? stateRef.current?.tabId;
-    if (!viewerToken || !controlToken || !tabId || tabMutationPending) return;
+    if (!context || !tabId || tabMutationPending) return;
     setTabMutationPending(true);
     setOperationError(null);
     try {
-      await closeTab({ viewerToken, controlToken, tabId });
+      await closeTab({
+        viewerToken: context.viewerToken,
+        ...(context.controlToken ? { controlToken: context.controlToken } : {}),
+        tabId,
+      });
       setTabCloseConfirmationOpen(false);
       const fallback = tabsQuery.data?.tabs.find((tab) => tab.id !== tabId);
       setSelectedTabId(fallback?.id ?? null);
@@ -1491,17 +1524,18 @@ export function SuperBrowserPanel({
   /** Confirmed close ends every viewer's runtime and immediately drops this panel's media. */
   const confirmCloseBrowser = async () => {
     const current = stateRef.current;
-    const viewerToken = activeViewerTokenRef.current;
-    if (!current?.runtimeId || !viewerToken || !controlToken || closePending) return;
+    const context = requireControlContext();
+    if (!current?.runtimeId || !context || closePending) return;
     setClosePending(true);
     setOperationError(null);
     try {
       await closeBrowser({
-        viewerToken,
-        controlToken,
+        viewerToken: context.viewerToken,
+        ...(context.controlToken ? { controlToken: context.controlToken } : {}),
         sessionId: current.sessionId,
         runtimeId: current.runtimeId,
       });
+
       if (panelScopeRef.current !== panelScope) return;
       inputLifecycle.bump();
       activeViewerTokenRef.current = null;
@@ -1765,8 +1799,20 @@ export function SuperBrowserPanel({
         }}
       />
 
-      <View style={styles.chrome}>
-        <View style={styles.addressRow}>
+      <View
+        style={styles.chrome}
+        onLayout={(event) => {
+          const { x, y } = event.nativeEvent.layout;
+          setChromeOffset((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
+        }}
+      >
+        <View
+          style={styles.addressRow}
+          onLayout={(event) => {
+            const { x, y } = event.nativeEvent.layout;
+            setAddressRowOffset((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
+          }}
+        >
           <ChromeIconButton
             styles={styles}
             theme={theme}
@@ -1823,7 +1869,18 @@ export function SuperBrowserPanel({
               );
             }}
           />
-          <View ref={displayAnchorRef} collapsable={false}>
+          <View
+            ref={displayAnchorRef}
+            collapsable={false}
+            onLayout={(event) => {
+              const { x, y, width, height } = event.nativeEvent.layout;
+              setDisplayAnchorLayout((prev) =>
+                prev?.x === x && prev.y === y && prev.width === width && prev.height === height
+                  ? prev
+                  : { x, y, width, height },
+              );
+            }}
+          >
             <ChromeIconButton
               styles={styles}
               theme={theme}
@@ -1858,7 +1915,18 @@ export function SuperBrowserPanel({
               )
             }
           />
-          <View ref={actionsAnchorRef} collapsable={false}>
+          <View
+            ref={actionsAnchorRef}
+            collapsable={false}
+            onLayout={(event) => {
+              const { x, y, width, height } = event.nativeEvent.layout;
+              setActionsAnchorLayout((prev) =>
+                prev?.x === x && prev.y === y && prev.width === width && prev.height === height
+                  ? prev
+                  : { x, y, width, height },
+              );
+            }}
+          >
             <ChromeIconButton
               styles={styles}
               theme={theme}
@@ -2235,6 +2303,7 @@ export function SuperBrowserPanel({
           paneRef={paneRef}
           paneSize={paneSize}
           anchorRef={toolbarMenu === "display" ? displayAnchorRef : actionsAnchorRef}
+          anchorRect={toolbarMenu === "display" ? displayAnchorRect : actionsAnchorRect}
           preferredHeight={
             toolbarMenu === "display"
               ? 300 + preferences.favoritePresetIds.length * (layout.compact ? 44 : 36)
