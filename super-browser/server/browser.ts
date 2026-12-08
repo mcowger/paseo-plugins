@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
@@ -249,25 +249,97 @@ let productionManager: RemoteBrowserManager | null = null;
 let productionStart: Promise<RemoteBrowserManager> | null = null;
 let productionStopped = false;
 
-async function launchSupervisor(): Promise<void> {
-  const supervisorPath = join(resolveBrowserRuntimeRoot(paseoHome()), "supervisor.cjs");
+const RUNTIME_PREPARATION_TIMEOUT_MS = 10 * 60_000;
+
+async function pathExists(path: string): Promise<boolean> {
   try {
-    await access(supervisorPath);
+    await access(path);
+    return true;
   } catch {
-    throw new Error(`Super Browser supervisor runtime is missing: ${supervisorPath}`);
+    return false;
   }
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(process.execPath, [supervisorPath], {
-      detached: true,
-      stdio: "ignore",
-      env: { ...process.env, PASEO_HOME: paseoHome() },
-    });
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
-    child.once("error", reject);
+}
+
+/** This plugin's install directory, from the daemon config's plugin source entry. */
+async function pluginDirectory(): Promise<string | null> {
+  try {
+    const config = JSON.parse(await readFile(join(paseoHome(), "config.json"), "utf8")) as {
+      plugins?: Record<string, { path?: unknown }>;
+    };
+    const path = config.plugins?.["super-browser"]?.path;
+    return typeof path === "string" && path.length > 0 ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+async function prepareRuntime(script: string): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const child = spawn(process.execPath, [script], {
+    env: { ...process.env, PASEO_HOME: paseoHome() },
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const timer = setTimeout(() => child.kill("SIGKILL"), RUNTIME_PREPARATION_TIMEOUT_MS);
+  let stderr = "";
+  child.stdout?.on("data", () => undefined);
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString()).slice(-4096);
+  });
+  child.once("error", (error) => {
+    clearTimeout(timer);
+    reject(error);
+  });
+  child.once("close", (code) => {
+    clearTimeout(timer);
+    if (code === 0) resolve();
+    else
+      reject(
+        new Error(`Super Browser runtime preparation failed (exit ${code}): ${stderr.trim()}`),
+      );
+  });
+  return promise;
+}
+
+let runtimePreparation: Promise<void> | null = null;
+
+/**
+ * Builds the supervisor runtime when it is missing. Paseo runs the manifest build only for
+ * npm/git installs, so a directory install arrives without it; preparing here keeps the
+ * plugin self-sufficient on every install path. Concurrent callers share one preparation,
+ * and a failed one is retried by the next caller.
+ */
+export function ensureBrowserRuntime(): Promise<void> {
+  runtimePreparation ??= (async () => {
+    const supervisorPath = () => join(resolveBrowserRuntimeRoot(paseoHome()), "supervisor.cjs");
+    if (await pathExists(supervisorPath())) return;
+    const directory = await pluginDirectory();
+    const script = directory ? join(directory, "scripts", "prepare-runtime.mjs") : null;
+    if (!script || !(await pathExists(script)))
+      throw new Error(`Super Browser supervisor runtime is missing: ${supervisorPath()}`);
+    await prepareRuntime(script);
+    if (!(await pathExists(supervisorPath())))
+      throw new Error(`Super Browser supervisor runtime is missing: ${supervisorPath()}`);
+  })().finally(() => {
+    runtimePreparation = null;
+  });
+  return runtimePreparation;
+}
+
+async function launchSupervisor(): Promise<void> {
+  await ensureBrowserRuntime();
+  const supervisorPath = join(resolveBrowserRuntimeRoot(paseoHome()), "supervisor.cjs");
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const child = spawn(process.execPath, [supervisorPath], {
+    detached: true,
+    stdio: "ignore",
+    env: { ...process.env, PASEO_HOME: paseoHome() },
+  });
+  child.once("spawn", () => {
+    child.unref();
+    resolve();
+  });
+  child.once("error", reject);
+  await promise;
 }
 
 async function getProductionManager(): Promise<RemoteBrowserManager> {

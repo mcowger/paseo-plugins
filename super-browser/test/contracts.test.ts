@@ -44,6 +44,7 @@ const browserMocks = vi.hoisted(() => ({
   handleGetBrowserVideoSettings: vi.fn(),
   handleSetBrowserVideoSettings: vi.fn(),
   handleWorkspaceArchived: vi.fn(),
+  ensureBrowserRuntime: vi.fn().mockResolvedValue(undefined),
   issueAgentTicket: vi.fn().mockResolvedValue(undefined),
   revokeAgentBrowserAccess: vi.fn(),
 }));

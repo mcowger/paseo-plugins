@@ -102,6 +102,8 @@ When Paseo acquires the npm package, it runs the `npm run prepare:runtime` build
 hook installs the pinned browser runtime, builds both `supervisor.cjs` and `super-browser-mcp.cjs`
 under a versioned directory in `$PASEO_HOME/plugin-data/super-browser`, then atomically updates the
 `runtime-current` pointer. Existing processes keep using their immutable runtime during an update.
+Paseo runs that build only for npm/git installs; for a local directory install the plugin instead
+prepares a missing runtime itself, in the background at load and on demand before first use.
 
 The build requires Node.js 24 or newer and npm on the daemon host. On Linux x64, macOS, and
 Windows, runtime preparation installs and stages the platform's Chrome for Testing distribution. On
