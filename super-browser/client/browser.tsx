@@ -1674,21 +1674,22 @@ export function SuperBrowserPanel({
         <ControlButton
           styles={styles}
           theme={theme}
-          label="Extend exclusive lock"
-          icon="Lock"
-          iconOnly
-          primary
-          disabled={!viewerToken || anyMutationPending}
-          onPress={() => takeControl(false)}
-        />
-        <ControlButton
-          styles={styles}
-          theme={theme}
           label="Release exclusive lock"
           icon="LogOut"
           iconOnly
           disabled={!controlToken || anyMutationPending}
           onPress={release}
+        />
+        <ControlButton
+          styles={styles}
+          theme={theme}
+          label="Extend exclusive lock"
+          icon="Lock"
+          iconOnly
+          selected
+          accessibilityLabel="You hold the exclusive lock. Press to extend it."
+          disabled={!viewerToken || anyMutationPending}
+          onPress={() => takeControl(false)}
         />
       </>
     );
@@ -1711,9 +1712,8 @@ export function SuperBrowserPanel({
         styles={styles}
         theme={theme}
         label="Take exclusive lock"
-        icon="Lock"
+        icon="LockOpen"
         iconOnly
-        primary
         disabled={!viewerToken || anyMutationPending}
         onPress={() => takeControl(false)}
       />
