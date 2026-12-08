@@ -6,7 +6,7 @@ import {
   accountSelectionKey,
   decodePublishedUsage,
   openRouterAccountId,
-  publishedUsageDetailPrefix,
+  publishedUsagePayloadPrefix,
   usageSourceIds,
 } from "../shared/published-usage";
 import type { Account } from "../shared/usage";
@@ -95,11 +95,13 @@ const account: Account = {
   ],
 };
 
-function replaceDetail(provider: Provider, id: string, value: string): Provider {
+function replacePayload(provider: Provider, value: string): Provider {
   return {
     ...provider,
     details: provider.details?.map((entry) =>
-      entry.id === `${publishedUsageDetailPrefix}${id}` ? { ...entry, value } : entry,
+      entry.id.startsWith(publishedUsagePayloadPrefix)
+        ? { ...entry, id: `${publishedUsagePayloadPrefix}${value}` }
+        : entry,
     ),
   };
 }
@@ -152,20 +154,32 @@ describe("published host usage", () => {
     ).toBe("");
   });
 
-  it("ignores unrelated sources, missing sources and reports without valid metadata", () => {
+  it("publishes one compact detail row and no bars for Paseo's context meter", () => {
+    for (const report of [
+      publishAccount(account),
+      publishOpenRouter({ status: "unavailable", reading: null }),
+    ]) {
+      expect(report.status).toBe("available");
+      if (report.status !== "available") continue;
+      expect(report.windows).toEqual([]);
+      expect(report.balances).toEqual([]);
+      expect(report.details).toHaveLength(1);
+      expect(report.details?.[0]).toMatchObject({ label: "", value: "" });
+    }
+  });
+
+  it("ignores unrelated sources, missing sources and malformed payloads", () => {
     const valid = transport(usageSourceIds.claude, publishAccount(account));
+    const payload = JSON.parse(valid.details?.[0]?.id.slice(publishedUsagePayloadPrefix.length) ?? "null");
     expect(decodePublishedUsage([])).toEqual({ claude: [], codex: [], openrouter: null });
     expect(
       decodePublishedUsage([
         { ...valid, providerId: "claude" },
         { ...valid, details: [] },
-        replaceDetail(valid, "version", "2"),
-        replaceDetail(valid, "stale", "sometimes"),
-        replaceDetail(valid, "balance-0-used-percent", "NaN"),
-        replaceDetail(valid, "balance-0-used-percent", ""),
-        replaceDetail(valid, "balance-0-unit", "credits"),
-        { ...valid, windows: [{ ...valid.windows[0], usedPct: Infinity }] },
-        { ...valid, details: [...(valid.details ?? []), ...(valid.details ?? []).slice(0, 1)] },
+        replacePayload(valid, "not json"),
+        replacePayload(valid, JSON.stringify({ ...payload, version: 2 })),
+        replacePayload(valid, JSON.stringify({ ...payload, data: { ...payload.data, stale: "x" } })),
+        { ...valid, details: [...(valid.details ?? []), ...(valid.details ?? [])] },
       ]),
     ).toEqual({ claude: [], codex: [], openrouter: null });
   });
@@ -251,22 +265,6 @@ describe("published host usage", () => {
       ).toEqual(state);
     },
   );
-
-  it("rejects malformed OpenRouter identity and metadata rather than displaying zero", () => {
-    const provider = transport(
-      usageSourceIds.openrouter,
-      publishOpenRouter({ status: "not-configured", reading: null }),
-    );
-    expect(
-      decodePublishedUsage([replaceDetail(provider, "account-id", "other-key")]).openrouter,
-    ).toBeNull();
-    expect(
-      decodePublishedUsage([replaceDetail(provider, "has-reading", "yes")]).openrouter,
-    ).toBeNull();
-    expect(
-      decodePublishedUsage([replaceDetail(provider, "status", "unknown")]).openrouter,
-    ).toBeNull();
-  });
 });
 
 describe("host-local usage sources", () => {
