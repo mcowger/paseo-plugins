@@ -424,6 +424,21 @@ describe("colorful activity presentation", () => {
     });
     expect(
       resolveToolCallPresentation({
+        name: "mcp_super-browser_super_browser_navigate",
+        detail: {
+          type: "unknown",
+          input: { action: { kind: "goto", url: "https://example.com/" } },
+          output: {},
+        },
+      }),
+    ).toMatchObject({
+      category: "agent",
+      icon: "Compass",
+      label: "Navigate",
+      summary: "https://example.com/",
+    });
+    expect(
+      resolveToolCallPresentation({
         name: "mcp__paseo__create_agent",
         detail: { type: "unknown", input, output: { agentId: "agt_123" } },
       }),

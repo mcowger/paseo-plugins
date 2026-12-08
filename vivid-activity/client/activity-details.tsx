@@ -11,6 +11,7 @@ import { commandBadge, fileBadge, type Badge } from "../shared/brand";
 import { advisorPrompt, appendToPrompt, isAdvisorTool, parseAdvisorNotes, type AdvisorNote } from "../shared/advisor";
 import { extractCodeModeCode, isCodeModeTool } from "../shared/codemode";
 import { exaToolKind } from "../shared/exa";
+import { superBrowserToolKind } from "../shared/super-browser";
 import { githubToolKind } from "../shared/github";
 import { parseInlineMarkdown, parseReasoningMarkdown, type ReasoningMarkdownBlock } from "../shared/markdown";
 import { isMcpTool, mcpResultText } from "../shared/mcp-result";
@@ -28,6 +29,7 @@ import { formatDuration } from "../shared/timing";
 import { CodeModeToolDetail } from "./codemode";
 import { CopyButton, OutputCopyButtons } from "./copy-button";
 import { GithubToolDetail } from "./github";
+import { SuperBrowserToolDetail } from "./super-browser";
 import { useHighlightTokens, type HighlightToken } from "./highlight";
 import { aria, vividSyntaxColors } from "./kit";
 import { useFollowBottom, useWrapLines } from "./settings-hooks";
@@ -888,6 +890,20 @@ export function DetailBody({
     const content = askContent(detail);
     if (content.questions.length > 0 || content.answers.length > 0) return <AskDetail content={content} palette={palette} styles={styles} />;
   }
+  if (detail.type === "plain_text" && superBrowserToolKind(data.name)) {
+    return (
+      <SuperBrowserToolDetail
+        toolName={data.name}
+        input={undefined}
+        output={detail.text}
+        running={data.status === "running"}
+        errorText={data.errorText}
+        theme={theme}
+        palette={palette}
+        styles={styles}
+      />
+    );
+  }
 
   if (isSkillTool(data.name)) {
     const skillName = skillNameForDetail(detail);
@@ -1188,6 +1204,20 @@ export function DetailBody({
             toolName={data.name}
             input={detail.input}
             output={detail.output}
+            theme={theme}
+            palette={palette}
+            styles={styles}
+          />
+        );
+      }
+      if (superBrowserToolKind(data.name)) {
+        return (
+          <SuperBrowserToolDetail
+            toolName={data.name}
+            input={detail.input}
+            output={detail.output}
+            running={data.status === "running"}
+            errorText={data.errorText}
             theme={theme}
             palette={palette}
             styles={styles}

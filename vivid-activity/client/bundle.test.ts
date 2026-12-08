@@ -94,7 +94,9 @@ describe("client mobile bundle compatibility", () => {
     // summary and the settings schema, about 1.7 KiB.
     // Provider-subagent event retention and inline status add approximately 10 KiB.
     // 396 → 400 KiB for the OMP intent field (schema, metadata reader and style), about 0.4 KiB.
-    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(400 * 1024);
+    // 400 → 412 KiB for the Super Browser tool presentation (shared/super-browser.ts: kind detection, header
+    // summaries and the MCP-result reader the rows share), about 8 KiB measured.
+    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(412 * 1024);
     expect(bundle).toContain("function ChangeStat");
     expect(bundle).toContain("function TurnTokens");
     expect(bundle).not.toMatch(/function (?:RunningLoader|LoaderFrame|FoldChanges|sparkleStops|shiftStops)\b/);

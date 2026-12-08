@@ -20,6 +20,13 @@ import {
   githubToolLabel,
   githubToolSummary,
 } from "./github";
+import {
+  superBrowserToolCategory,
+  superBrowserToolIcon,
+  superBrowserToolKind,
+  superBrowserToolLabel,
+  superBrowserToolSummary,
+} from "./super-browser";
 
 export const TOOL_CATEGORIES = [
   "shell",
@@ -2587,6 +2594,15 @@ export function resolveCodeModePresentation(input: unknown, output: unknown): To
         summary: call.query ? compactText(call.query, 120) : undefined,
       };
     }
+    const browserKind = superBrowserToolKind(call.path);
+    if (browserKind) {
+      return {
+        category: superBrowserToolCategory(browserKind),
+        icon: superBrowserToolIcon(browserKind),
+        label: superBrowserToolLabel(browserKind),
+        summary: call.query ? compactText(call.query, 120) : undefined,
+      };
+    }
     return {
       category: "agent",
       icon: "SquareTerminal",
@@ -2748,6 +2764,16 @@ export function resolveToolCallPresentation(
         const match = detail.label?.match(/^task (running|completed|failed|aborted|canceled):([\s\S]*)$/i);
         if (match) return { category: "agent", icon: "Bot", label: `Task ${match[1][0].toUpperCase()}${match[1].slice(1).toLowerCase()}:${match[2]}` };
       }
+      {
+        const browserKind = superBrowserToolKind(item.name);
+        if (browserKind) {
+          return {
+            category: superBrowserToolCategory(browserKind),
+            icon: superBrowserToolIcon(browserKind),
+            label: superBrowserToolLabel(browserKind),
+          };
+        }
+      }
       return {
         category: "communication",
         icon: iconNameFromProtocol(detail.icon) ?? "Wrench",
@@ -2818,6 +2844,15 @@ export function resolveToolCallPresentation(
           icon: "ListChecks",
           label: "Tasks",
           summary: todoToolSummary(detail.output),
+        };
+      }
+      const browserKind = superBrowserToolKind(item.name);
+      if (browserKind) {
+        return {
+          category: superBrowserToolCategory(browserKind),
+          icon: superBrowserToolIcon(browserKind),
+          label: superBrowserToolLabel(browserKind),
+          summary: superBrowserToolSummary(browserKind, detail.input),
         };
       }
       const githubKind = githubToolKind(item.name);
