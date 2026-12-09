@@ -38,8 +38,8 @@ describe("Vivid Activity language catalogs", () => {
   it("renders English row words, folds and clocks", () => {
     bindEnglish();
     expect(looks.think.label).toBe("Thinking");
-    expect(formatReasoningMeta(1, 1)).toBe("About 1 token");
-    expect(formatReasoningMeta(20, 1_668)).toBe("20 steps · About 1.7k tokens");
+    expect(formatReasoningMeta(1, 1)).toBe("1 token");
+    expect(formatReasoningMeta(20, 1_668)).toBe("20 steps · 1.7k tokens");
     expect(t("ui.expandAllLinesCharacters", { count: 1, lines: 1, characters: 5000 })).toBe("Expand all (1 line, 5000 characters)");
     expect(foldTitle({ mode: "done", steps: 3, hidden: 3 })).toBe("3 steps");
     const now = new Date(2026, 9, 12, 20).getTime();

@@ -3572,7 +3572,7 @@ function formatTokenCount(count: number): string {
 }
 
 /** Quiet header metadata: "2 steps · 116 tokens". Steps are omitted when zero. */
-/** 本地补丁：中文。「约 1.7k token」，多于一步时前面加「N 步 · 」。 */
+/** 本地补丁：中文。「1.7k token」，多于一步时前面加「N 步 · 」。 */
 export function formatReasoningMeta(stepCount: number, tokenCount: number): string {
   return t(stepCount <= 1 ? "sharedPresentation.reasoningTokens" : "sharedPresentation.reasoningStepsTokens", {
     steps: stepCount.toLocaleString("en-US"), tokens: formatTokenCount(tokenCount), count: tokenCount,

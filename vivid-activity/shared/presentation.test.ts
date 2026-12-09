@@ -1009,14 +1009,14 @@ describe("reasoning steps and header metadata", () => {
   });
 
   it("formats step and token counts in Chinese (local patch)", () => {
-    expect(formatReasoningMeta(2, 116)).toBe("2 步 · 约 116 token");
-    expect(formatReasoningMeta(1, 1)).toBe("约 1 token");
-    expect(formatReasoningMeta(0, 0)).toBe("约 0 token");
-    expect(formatReasoningMeta(3, 999)).toBe("3 步 · 约 999 token");
-    expect(formatReasoningMeta(3, 1_668)).toBe("3 步 · 约 1.7k token");
-    expect(formatReasoningMeta(3, 12_345)).toBe("3 步 · 约 12.3k token");
-    expect(formatReasoningMeta(3, 1_000)).toBe("3 步 · 约 1k token");
-    expect(formatReasoningMeta(3, 1_234_567)).toBe("3 步 · 约 1.2M token");
+    expect(formatReasoningMeta(2, 116)).toBe("2 步 · 116 token");
+    expect(formatReasoningMeta(1, 1)).toBe("1 token");
+    expect(formatReasoningMeta(0, 0)).toBe("0 token");
+    expect(formatReasoningMeta(3, 999)).toBe("3 步 · 999 token");
+    expect(formatReasoningMeta(3, 1_668)).toBe("3 步 · 1.7k token");
+    expect(formatReasoningMeta(3, 12_345)).toBe("3 步 · 12.3k token");
+    expect(formatReasoningMeta(3, 1_000)).toBe("3 步 · 1k token");
+    expect(formatReasoningMeta(3, 1_234_567)).toBe("3 步 · 1.2M token");
   });
 
   it("relativizes workspace paths against the root", () => {

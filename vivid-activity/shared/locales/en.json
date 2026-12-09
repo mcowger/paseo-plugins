@@ -406,12 +406,12 @@
     "callsAndOthers": "{count} calls · {names} and others",
     "calls": "{count} calls · {names}",
     "reasoningTokens": {
-      "one": "About {tokens} token",
-      "other": "About {tokens} tokens"
+      "one": "{tokens} token",
+      "other": "{tokens} tokens"
     },
     "reasoningStepsTokens": {
-      "one": "{steps} steps · About {tokens} token",
-      "other": "{steps} steps · About {tokens} tokens"
+      "one": "{steps} steps · {tokens} token",
+      "other": "{steps} steps · {tokens} tokens"
     },
     "inlineSeparator": " · ",
     "callSeparator": ", ",
