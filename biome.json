@@ -47,54 +47,6 @@
   "overrides": [
     {
       "includes": [
-        "super-tasks/**"
-      ],
-      "linter": {
-        "rules": {
-          "complexity": {
-            "noUselessFragments": "error"
-          },
-          "correctness": {
-            "useExhaustiveDependencies": "error"
-          },
-          "suspicious": {
-            "noArrayIndexKey": "error",
-            "noExplicitAny": "error",
-            "noShadow": "error",
-            "noUnusedExpressions": "error"
-          },
-          "style": {
-            "noNonNullAssertion": "error"
-          }
-        }
-      }
-    },
-    {
-      "includes": [
-        "skill-picker/**",
-        "plexuspi/**"
-      ],
-      "linter": {
-        "rules": {
-          "correctness": {
-            "useExhaustiveDependencies": "warn"
-          },
-          "suspicious": {
-            "noArrayIndexKey": "warn",
-            "noControlCharactersInRegex": "warn",
-            "noAssignInExpressions": "warn",
-            "noShadowRestrictedNames": "warn",
-            "useIterableCallbackReturn": "warn",
-            "noImplicitAnyLet": "warn"
-          },
-          "complexity": {
-            "noUselessSwitchCase": "warn"
-          }
-        }
-      }
-    },
-    {
-      "includes": [
         "super-browser/**"
       ],
       "linter": {

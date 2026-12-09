@@ -21,9 +21,6 @@
   "plugins": [
     "enterprise-usage",
     "vivid-activity",
-    "skill-picker",
-    "super-tasks",
-    "plexuspi",
     "plexus-activity",
     "paseo-turn-speed",
     "worktrunk-fresh",

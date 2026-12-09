@@ -239,38 +239,6 @@ See `plexus-activity/client/bundle.test.ts` for a reference test implementation.
 
 Never run `cora` or `cora-code` unless the user explicitly requests that specific Cora action in the current turn. A request to commit, test, review, stage, push, or open a PR does not grant Cora permission.
 
-## PlexusPi development handoff
-
-Future PlexusPi work runs through PlexusPi itself. Read `plexuspi/README.md` and
-`plexuspi/docs/README.md` first; they distinguish current behavior from historical
-research and original acceptance goals.
-
-- `plexuspi/` is the Paseo plugin. The Pi-side control is the `plexus-pi` extension
-  in `~/workspace/pi-stuff/plexus-agent-plugins/packages/plexus-pi`, loaded by Pi
-  as a normal package. It is not a separate Paseo plugin and is not copied or synced
-  by PlexusPi; its command contract is `plexuspi-control` with `plexuspi:v1:`,
-  `plexuspi:state:v1:`, and `plexuspi:child:v1:` prefixes.
-- Keep the root integration on subprocess JSONL RPC. Do not embed Pi's SDK or
-  modify Pi/Paseo core. Owned `pi-subagents` child execution is a separate boundary.
-- SDK pins follow the repository baseline, currently `0.17.5`, and the isolated launcher installs
-  host `0.17.5`. Earlier runtime checks used host `0.11.0-beta.3` and Pi `1.0.0+local`.
-- Plexus publishes exact per-model tier choices and short/max context budgets.
-  Do not restore a fixed tier enum, hardcoded expanded budget, or backend matrix.
-- Run lint, typecheck, and tests in `plexuspi/`, plus root `npm run sdk:check`.
-  Changes to `plexus-pi` are checked in its own package under `pi-stuff`.
-  Follow `plexuspi/docs/testing.md` for isolated runtime/browser checks.
-- Reloading PlexusPi tears down its owned Pi processes. Do not reload/remove the
-  provider or stop the daemon hosting this conversation from within the same
-  development session. Test against the separate daemon first; use a separate
-  terminal for the eventual active-host reload after saving the handoff.
-- Extension changes affect newly launched Pi processes, not already loaded
-  extensions. Start a fresh test conversation after changing `plexus-pi`.
-- Pi rewind works, but Paseo can retain abandoned visible rows. Mobile runtime
-  smoke and Windows descendant cleanup remain unverified/unsupported respectively.
-  See `plexuspi/docs/PaseoShortcomings.md`; do not claim full V1 acceptance.
-- Update current docs when behavior changes. Keep source-snapshot research labeled
-  historical rather than rewriting its evidence to describe untested releases.
-
 ## Plugin CLI workflow
 
 Run the plugin CLI help before using a subcommand: `paseo plugin <command> --help`.
@@ -284,9 +252,9 @@ Run the plugin CLI help before using a subcommand: `paseo plugin <command> --hel
 
 Lint and format run through Biome (`npm run lint` is `biome check .` in each package).
 Shared config lives in the root `biome.json`, which also records per-package rule
-strictness: `super-tasks` and `poly-repo-workspaces` keep the stricter historical
-ruleset, the rest stay at recommended defaults with a few downgrades. Match the
-strictness of the package you are editing instead of loosening the shared config.
+strictness: `poly-repo-workspaces` keeps the stricter historical ruleset, the rest
+stay at recommended defaults with a few downgrades. Match the strictness of the
+package you are editing instead of loosening the shared config.
 
 For the normal local workflow, install dependencies, run `npm run lint`, `npm run typecheck`, and
 `npm test` from the plugin directory, then install the plugin with `paseo plugin install <directory>`

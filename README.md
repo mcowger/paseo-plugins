@@ -15,26 +15,13 @@ when contributing changes.
 - [Turn speed](./paseo-turn-speed/README.md): upstream fork with a minimal numeric composer pill.
 - [Plexus activity](./plexus-activity/README.md): live Plexus request activity in the Explorer dock,
   fed by Plexus's SSE event stream and scoped optionally to one API key.
-- [Skill picker](./skill-picker/README.md)
-- [Super tasks](./super-tasks/README.md)
 - [frp tunnel](./frp-tunnel/README.md): tunnel provider exposing local HTTP targets through a self-hosted frp server. Requires Paseo 0.18.2 or later.
 - [Super browser](./super-browser/README.md): hard fork of [omercnet's shared-browser](https://github.com/omercnet/paseo-plugins/tree/main/paseo-shared-browser) with agent browser tools (snapshot, logs, ref actions, evaluate, HAR, network bodies) and key-code fixes. Requires Paseo 0.20.0 or later.
-- [PlexusPi](./plexuspi/README.md): Pi subprocess provider with native child views,
-  durable history, and Plexus-discovered context/service-tier controls. It requires
-  the `plexus-pi` Pi extension, which is installed in Pi rather than shipped as a
-  separate Paseo plugin.
 
 ## Sigma plugins
 
 Poly-repo workspaces lives in the separate
 `~/sigma/uncommon/sigma-paseo-plugins` repository.
-
-## Continuing development through PlexusPi
-
-Future work on PlexusPi will use PlexusPi itself. Start with its
-[development workflow](./plexuspi/README.md#developing-through-plexuspi) and
-[current docs index](./plexuspi/docs/README.md). Use the isolated daemon for changes
-that would reload or stop the provider running your development conversation.
 
 ## Reference index and community registry
 

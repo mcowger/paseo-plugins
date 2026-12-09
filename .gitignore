@@ -1,5 +1,4 @@
 node_modules/
 coverage/
 *.tsbuildinfo
-plexuspi/.test-env/
 super-browser/.test-env/
