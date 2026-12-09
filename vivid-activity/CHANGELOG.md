@@ -15,6 +15,7 @@
 - A new "Show tool names" setting (on by default): off drops the tool name (Command, Edit…) and leads with the category icon; rows with no command, file or summary keep their name.
 - Diff counts on a row header share one compact pill (`+28 −29`).
 - Thinking rows read like tool rows: "Thinking", then steps and tokens. The vivid palette shows the time in the timing column; the other palettes show no time. With tool names off, the brain tile replaces the word.
+- Thinking token counts are weighted by script and content instead of a flat four characters per token: CJK runs near one token per character, Latin prose packs four or five characters per token, and code and punctuation weigh in between. Counts of 1,000 or more read compactly (`1.7k`, `12.3k`). A streaming row weighs only the newly appended text, so the estimate stays cheap as a thought grows.
 - OMP eval rows get their own "Code" look (code icon, orange) and count in folded summaries, instead of the gray puzzle of "Other".
 
 ## 0.11.0 (2026-11-02)

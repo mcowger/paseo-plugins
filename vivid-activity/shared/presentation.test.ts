@@ -83,6 +83,7 @@ import {
   truncateDirFront,
   splitReasoningSteps,
   estimateReasoningTokens,
+  reasoningTokenUnits,
   formatReasoningMeta,
   MAX_DIFF_CHARS,
   MAX_FORMAT_CHARS,
@@ -992,17 +993,30 @@ describe("reasoning steps and header metadata", () => {
     ]);
   });
 
-  it("estimates tokens at four characters each", () => {
+  it("weighs characters by script rather than dividing by four", () => {
     expect(estimateReasoningTokens("")).toBe(0);
-    expect(estimateReasoningTokens("x".repeat(8))).toBe(2);
-    expect(estimateReasoningTokens("x".repeat(464))).toBe(116);
+    expect(estimateReasoningTokens("   ")).toBe(1);
+    expect(estimateReasoningTokens("x".repeat(8))).toBe(1);
+    expect(estimateReasoningTokens("x".repeat(464))).toBe(79);
+    // CJK runs near one token per character; Latin prose near four characters per token.
+    expect(estimateReasoningTokens("中".repeat(100))).toBe(90);
+    expect(estimateReasoningTokens("中".repeat(100))).toBeGreaterThan(estimateReasoningTokens("x".repeat(100)));
+  });
+
+  it("weighs an appended tail the same as the whole text", () => {
+    const text = "深入分析 the reasoning follows the code `const x = foo(bar.baz);`\n\n继续。";
+    expect(reasoningTokenUnits(text)).toBeCloseTo(reasoningTokenUnits("深入分析 the rea") + reasoningTokenUnits(text, "深入分析 the rea".length), 10);
   });
 
   it("formats step and token counts in Chinese (local patch)", () => {
     expect(formatReasoningMeta(2, 116)).toBe("2 步 · 约 116 token");
     expect(formatReasoningMeta(1, 1)).toBe("约 1 token");
     expect(formatReasoningMeta(0, 0)).toBe("约 0 token");
-    expect(formatReasoningMeta(3, 12345)).toBe("3 步 · 约 12,345 token");
+    expect(formatReasoningMeta(3, 999)).toBe("3 步 · 约 999 token");
+    expect(formatReasoningMeta(3, 1_668)).toBe("3 步 · 约 1.7k token");
+    expect(formatReasoningMeta(3, 12_345)).toBe("3 步 · 约 12.3k token");
+    expect(formatReasoningMeta(3, 1_000)).toBe("3 步 · 约 1k token");
+    expect(formatReasoningMeta(3, 1_234_567)).toBe("3 步 · 约 1.2M token");
   });
 
   it("relativizes workspace paths against the root", () => {

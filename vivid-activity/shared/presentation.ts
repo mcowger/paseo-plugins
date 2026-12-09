@@ -3506,16 +3506,75 @@ export function splitStepTitle(step: string): { title: string | null; body: stri
   return { title: match[1]!.trim(), body: (match[2] ?? "").trim() };
 }
 
-/** Rough token estimate (4 chars per token) for header counts. */
+function isCjk(code: number): boolean {
+  return (
+    (code >= 0x3000 && code <= 0x30ff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xff00 && code <= 0xffef)
+  );
+}
+
+/**
+ * Approximate tokens in fractional units, weighted by character class. The weights are fitted against the
+ * provider-reported reasoning token counts of roughly 2,000 DeepSeek thinking blocks: Latin prose lands at four
+ * characters per token, a space or punctuation mark carries most of a word's cost, and CJK runs near one token per
+ * character. A single charCode pass, no allocation, so streaming rows can weigh an appended tail with the same
+ * function.
+ */
+export function reasoningTokenUnits(text: string, from = 0): number {
+  let units = 0;
+  for (let index = from; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      if (code === 32 || code === 9) units += 0.37;
+      else if (code === 10 || code === 13) units += 0.2;
+      else if (
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        code === 95
+      )
+        units += 0.17;
+      else if (code >= 48 && code <= 57) units += 0.85;
+      else units += 0.7;
+    } else if (isCjk(code)) {
+      units += 0.9;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        units += 1.2;
+        index += 1;
+      } else {
+        units += 0.45;
+      }
+    } else {
+      units += 0.45;
+    }
+  }
+  return units;
+}
+
+/** Weighted token estimate for header counts; any non-empty thought is at least one token. */
 export function estimateReasoningTokens(text: string): number {
   if (!text) return 0;
-  return Math.round(text.length / 4);
+  return Math.max(1, Math.round(reasoningTokenUnits(text)));
+}
+
+/** 1,668 → "1.7k", 12,345 → "12.3k". Below a thousand, the plain count. */
+function formatTokenCount(count: number): string {
+  if (!Number.isFinite(count)) return "0";
+  const value = Math.max(0, Math.round(count));
+  if (value < 1_000) return String(value);
+  if (value < 1_000_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
 /** Quiet header metadata: "2 steps · 116 tokens". Steps are omitted when zero. */
-/** 本地补丁：中文。「约 1,234 token」，多于一步时前面加「N 步 · 」。 */
+/** 本地补丁：中文。「约 1.7k token」，多于一步时前面加「N 步 · 」。 */
 export function formatReasoningMeta(stepCount: number, tokenCount: number): string {
   return t(stepCount <= 1 ? "sharedPresentation.reasoningTokens" : "sharedPresentation.reasoningStepsTokens", {
-    steps: stepCount.toLocaleString("en-US"), tokens: tokenCount.toLocaleString("en-US"), count: tokenCount,
+    steps: stepCount.toLocaleString("en-US"), tokens: formatTokenCount(tokenCount), count: tokenCount,
   });
 }

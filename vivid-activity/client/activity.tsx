@@ -11,7 +11,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExterna
 import { Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { parsePiSubagentCall, piSubagentOperation } from "../shared/pi-subagents";
-import { compactText, estimateReasoningTokens, expansionTargetForToolCall, formatReasoningMeta, hasMeaningfulToolCallDetail, isAskTool, isTodoTool, MAX_VISIBLE_SUBAGENT_ACTIONS, parseSubAgentActionLog, relativeToRoot, resolveActivityPalette, resolveSubAgentActionPresentation, splitFileDisplay, splitReasoningSteps, stripAnsi, stripLeadingCwdCd, toolCallHasBody, truncateDirFront, type ActivityPalette, type ActivityThemeColors } from "../shared/presentation";
+import { compactText, expansionTargetForToolCall, formatReasoningMeta, hasMeaningfulToolCallDetail, isAskTool, isTodoTool, MAX_VISIBLE_SUBAGENT_ACTIONS, parseSubAgentActionLog, reasoningTokenUnits, relativeToRoot, resolveActivityPalette, resolveSubAgentActionPresentation, splitFileDisplay, splitReasoningSteps, stripAnsi, stripLeadingCwdCd, toolCallHasBody, truncateDirFront, type ActivityPalette, type ActivityThemeColors } from "../shared/presentation";
 import { noticeSections } from "../shared/notice";
 import type { ExpansionMode, ExpansionTarget, PaletteMode, Strength } from "../shared/settings";
 import { activitySettings, DEFAULT_EXPANSION, DEFAULT_PALETTE_MODE, DEFAULT_STRENGTH, STRENGTH_OPACITY } from "../shared/settings";
@@ -398,6 +398,20 @@ function ActivityHeader({
   );
 }
 
+/** Streaming thoughts only grow, so weigh each appended tail instead of the whole text again. */
+function useReasoningTokens(text: string): number {
+  const previous = useRef({ text: "", units: 0 });
+  return useMemo(() => {
+    const prior = previous.current;
+    const units =
+      text.length >= prior.text.length && text.startsWith(prior.text)
+        ? prior.units + reasoningTokenUnits(text, prior.text.length)
+        : reasoningTokenUnits(text);
+    previous.current = { text, units };
+    return units > 0 ? Math.max(1, Math.round(units)) : 0;
+  }, [text]);
+}
+
 export function ColorfulReasoning({
   agentId,
   item,
@@ -431,13 +445,10 @@ export function ColorfulReasoning({
   const strength = useStrength();
   // 「淡出强度」：已完成的思考行退后；流式、展开、悬停/聚焦与本轮末行保持原样。
   const quiet = strength !== "full" && !isStreaming && !expanded && !isLiveTail && !hovered;
+  const tokenCount = useReasoningTokens(item.data.text);
   const meta = useMemo(
-    () =>
-      formatReasoningMeta(
-        splitReasoningSteps(item.data.text).length,
-        estimateReasoningTokens(item.data.text),
-      ),
-    [item.data.text, translator()],
+    () => formatReasoningMeta(splitReasoningSteps(item.data.text).length, tokenCount),
+    [item.data.text, tokenCount, translator()],
   );
   const toggle = useCallback(() => {
     setUserExpanded(!expanded);
