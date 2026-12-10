@@ -1,3 +1,4 @@
+import { resolveToolCallPresentation } from "../shared/presentation";
 import { useSyncExternalStore } from "react";
 
 type ProviderSubagent = {
@@ -41,6 +42,12 @@ function string(value: unknown): string | undefined {
 }
 function notify(parentAgentId: string): void {
   for (const listener of listeners.get(parentAgentId) ?? []) listener();
+}
+function toolCallSummary(name: string, detail: Record<string, unknown> | undefined): string | undefined {
+  if (!detail) return undefined;
+  const presented = typeof detail.type === "string" ? string(resolveToolCallPresentation({ name, detail } as Parameters<typeof resolveToolCallPresentation>[0]).summary) : undefined;
+  const input = record(detail.input);
+  return presented ?? string(detail.summary ?? detail.command ?? detail.query ?? input?.path ?? input?.file_path ?? input?.filePath);
 }
 function consume(message: unknown): void {
   const outer = record(message);
@@ -101,8 +108,7 @@ function consume(message: unknown): void {
   else if (type === "notification") { title = string(item.level) ?? "Notification"; summary = string(item.message); }
   else if (type === "tool_call") {
     title = string(item.name) ?? "Tool";
-    const detail = record(item.detail);
-    summary = string(detail?.summary ?? detail?.command ?? detail?.query);
+    summary = toolCallSummary(title, record(item.detail));
   } else if (type === "todo") title = "Tasks";
   else if (type === "plugin") title = string(item.kind) ?? "Plugin";
   const activityId = `${childId}:${seq}`;

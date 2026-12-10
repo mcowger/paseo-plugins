@@ -38,5 +38,21 @@ describe("provider subagent event observer", () => {
     stop();
   });
 
+  it("shows the operand of in-flight OMP read, edit, write and shell calls", () => {
+    const fake = harness();
+    const stop = startProviderSubagents(fake.paseo);
+    fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: { id: "Worker", parentAgentId: "p2", toolCallId: "call", title: "task", status: "running" } } });
+    const calls = [
+      { name: "read", detail: { type: "read", filePath: "src/a.ts", content: undefined } },
+      { name: "edit", detail: { type: "edit", filePath: "src/b.ts", oldString: "x", newString: "y" } },
+      { name: "write", detail: { type: "write", filePath: "src/c.ts", content: "z" } },
+      { name: "bash", detail: { type: "shell", command: "ls -la" } },
+    ];
+    calls.forEach((item, index) => fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "timeline", parentAgentId: "p2", subagentId: "Worker", seq: index + 1, item: { type: "tool_call", status: "running", ...item } } }));
+    const rows = useProviderSubagents("p2", "Worker")[0]!.activity.map((row) => [row.title, row.summary]).reverse();
+    expect(rows).toEqual([["read", "src/a.ts"], ["edit", "src/b.ts"], ["write", "src/c.ts"], ["bash", "ls -la"]]);
+    stop();
+  });
+
 });
 
