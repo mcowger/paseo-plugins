@@ -401,6 +401,37 @@ describe("colorful activity presentation", () => {
       "Random Number Agent 3 · pi/plexus/gpt-5.6-luna",
     );
     expect(paseoToolLabel("mcp__github__create_issue")).toBeNull();
+    expect(paseoToolLeafName("speak")).toBe("speak");
+    expect(paseoToolLeafName("paseo / speak")).toBe("speak");
+    expect(paseoToolLeafName("paseo / create_agent")).toBe("create_agent");
+    expect(paseoToolLeafName("other / speak")).toBeNull();
+    expect(paseoToolSummary("paseo / speak", { text: "Hello there." })).toBe("Hello there.");
+    expect(expansionTargetForToolCall("paseo / speak", "unknown")).toBe("speak");
+    expect(
+      resolveToolCallPresentation({
+        name: "paseo / speak",
+        detail: { type: "unknown", input: { text: "Hello there." }, output: { ok: true } },
+      }),
+    ).toMatchObject({
+      category: "communication",
+      icon: "MicVocal",
+      label: "Speak",
+      summary: "Hello there.",
+    });
+    expect(
+      toolCallHasBody(
+        "paseo / speak",
+        { type: "unknown", input: { text: "hi" }, output: { ok: true } },
+        "hi",
+      ),
+    ).toBe(false);
+    expect(
+      toolCallHasBody(
+        "paseo / speak",
+        { type: "unknown", input: { text: "hi" }, output: { ok: true } },
+        undefined,
+      ),
+    ).toBe(true);
     expect(
       resolveToolCallPresentation({
         name: "mcp_paseo_create_agent",

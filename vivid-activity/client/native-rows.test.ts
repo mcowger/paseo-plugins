@@ -204,6 +204,35 @@ describe("rows on the phone apps: long text shrinks instead of running off the r
     expect(ui.createToolCallData({ type: "tool_call", callId: "blank", name: "bash", status: "completed", error: null, detail: { type: "shell", command: "npm test" }, metadata: { intent: "   " } }).intent).toBeUndefined();
   });
 
+  it("renders a bridged Paseo speak call as its message, not raw JSON", () => {
+    const palette = ui.resolveVividPalette(theme);
+    const message = "You're welcome! Let me know if voice mode gives you any more trouble.";
+    const data = ui.createToolCallData({
+      type: "tool_call",
+      callId: "speak-1",
+      name: "paseo / speak",
+      mcp: { server: "paseo", tool: "speak" },
+      status: "completed",
+      error: null,
+      detail: {
+        type: "unknown",
+        input: { text: message },
+        output: { content: [{ type: "text", text: '{"ok":true}' }], details: { ok: true } },
+      },
+    });
+    expect(data.presentation).toMatchObject({
+      category: "communication",
+      icon: "MicVocal",
+      label: "Speak",
+      summary: message,
+    });
+    const body = render({ type: ui.DetailBody, props: { data, agentId: "agent", theme, palette, styles: styles() } }).map(textOf).join(" ");
+    expect(body).toContain(message);
+    expect(body).not.toContain('"ok"');
+    expect(body).not.toContain("Input");
+    expect(body).not.toContain("Output");
+  });
+
   it("renders subagent activity with inline markdown", () => {
     const palette = ui.resolveVividPalette(theme);
     const nodes = render({ type: ui.ProviderSubagentProgress, props: { palette, styles: styles(), children: [{ id: "a", title: "Scout", status: "running", activity: [{ id: "1", title: "Thinking", summary: "**Adding keyboard handlers**" }] }] } });

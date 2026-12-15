@@ -480,7 +480,7 @@ function stringField(value: unknown, key: string): string | undefined {
 export function expansionTargetForToolCall(toolName: string, detailType: string): ExpansionTarget {
   if (toolName.trim().toLowerCase() === "advisor") return "advisor";
   if (isAskTool(toolName)) return "ask";
-  if (toolName.trim().toLowerCase() === "speak") return "speak";
+  if (paseoToolLeafName(toolName) === "speak") return "speak";
   if (isTodoTool(toolName)) return "todo";
   // 0.11.0:Paseo 内置浏览器工具独立目标（与 lookFor 同判据的名称侧）。
   if (/browser/i.test(toolName.trim().toLowerCase())) return "browser";
@@ -589,9 +589,14 @@ export function paseoToolLeafName(toolName: string): string | null {
     return namespacedLeafName;
   }
   const normalized = toolName.trim().toLowerCase();
+  if (normalized === "speak") return "speak";
   const directMatch = normalized.match(/^(?:mcp_)?paseo_(.+)$/);
   const directLeafName = directMatch?.[1];
-  return directLeafName && PASEO_TOOL_LABELS[directLeafName] ? directLeafName : null;
+  if (directLeafName && PASEO_TOOL_LABELS[directLeafName]) return directLeafName;
+  // OMP bridges Paseo's MCP tools as "<server> / <tool>", e.g. "paseo / speak".
+  const bridgedMatch = normalized.match(/^paseo(?:_[^/\s]+)?\s*\/\s*(.+)$/);
+  const bridgedLeafName = bridgedMatch?.[1];
+  return bridgedLeafName && PASEO_TOOL_LABELS[bridgedLeafName] ? bridgedLeafName : null;
 }
 
 export function paseoToolLabel(toolName: string): string | null {
@@ -640,7 +645,10 @@ export function paseoToolSummary(toolName: string, input: unknown): string | und
     return compactText(prompt);
   }
   if (leafName === "list_models" && provider) return provider;
-  if (leafName === "speak" && stringField(input, "text")) return compactText(stringField(input, "text")!);
+  if (leafName === "speak") {
+    const text = stringField(input, "text") ?? (typeof input === "string" ? input : undefined);
+    return text ? compactText(text) : undefined;
+  }
   return undefined;
 }
 
@@ -2811,8 +2819,14 @@ export function resolveToolCallPresentation(
       if (isAskTool(item.name)) {
         return { category: "communication", icon: "MessageCircleQuestionMark", label: "Ask Question" };
       }
-      if (name === "speak") {
-        return { category: "communication", icon: "MicVocal", label: "Speak" };
+      if (paseoToolLeafName(item.name) === "speak") {
+        const summary = paseoToolSummary(item.name, detail.input);
+        return {
+          category: "communication",
+          icon: "MicVocal",
+          label: "Speak",
+          ...(summary ? { summary } : {}),
+        };
       }
       if (isSubagentSupervisorTool(item.name)) {
         return {
@@ -3344,8 +3358,10 @@ function paseoToolHasBody(
     case "archive_agent":
     case "kill_agent":
       return Boolean(notInHeader(stringField(input, "agentId"), headerSummary));
-    case "speak":
-      return Boolean(notInHeader(stringField(input, "text"), headerSummary));
+    case "speak": {
+      const text = stringField(input, "text") ?? (typeof input === "string" ? input : undefined);
+      return Boolean(notInHeader(text, headerSummary));
+    }
     case "archive_workspace":
       return (
         Boolean(notInHeader(stringField(record, "workspaceId"), headerSummary)) ||

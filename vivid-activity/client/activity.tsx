@@ -554,11 +554,11 @@ export function ColorfulToolCall({
   const baseExpanded = isTaskUpdate
     ? resolveTaskUpdateExpansion(expansionMode, isLatestTaskCard, latestTaskUpdateTimestamp, taskUpdateOverride)
     : resolveExpansion(expansionMode, isLatest, userExpanded, item.data.status === "failed");
-  const hasDetails = detail ? hasMeaningfulToolCallDetail(detail) : true;
-  // A notice always has its explanation and state to show.
-  const hasBody = !(isRunning && item.data.name === "wait" && detail?.type === "plain_text" && !detail.text?.trim()) && (Boolean(item.data.notice || item.data.pi) || toolCallHasBody(item.data.name, detail, item.data.presentation.summary));
   const showIntent = useShowIntent();
   const intent = showIntent && !item.data.notice && !item.data.pi ? item.data.intent : undefined;
+  const hasDetails = detail ? hasMeaningfulToolCallDetail(detail) : true;
+  // OMP's intent replaces the header summary, so the body is the only place that still shows it.
+  const hasBody = !(isRunning && item.data.name === "wait" && detail?.type === "plain_text" && !detail.text?.trim()) && (Boolean(item.data.notice || item.data.pi) || toolCallHasBody(item.data.name, detail, intent ? undefined : item.data.presentation.summary));
   const expandable = hasBody || Boolean(item.data.errorText);
   const expanded = expandable ? baseExpanded : false;
   const [hovered, setHovered] = useState(false);

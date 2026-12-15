@@ -2763,7 +2763,7 @@ export function PaseoToolDetail({
     return (
       <View style={styles.paseoStack}>
         <PromptBlock
-          text={notInHeader(fieldString(inputRecord, "text"), headerSummary)}
+          text={fieldString(inputRecord, "text") ?? stringValue(input)}
           label={t("ui.message")}
           styles={styles}
         />
