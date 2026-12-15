@@ -21,7 +21,7 @@ export type Hue = "blue" | "sky" | "cyan" | "teal" | "green" | "lime" | "amber" 
 
 /** waiting: a permission request on the row (等你批准); question: the row asks you something (等你回答, 0.6.0). */
 export type RowStatus = "running" | "waiting" | "question" | "completed" | "failed" | "canceled";
-export type LookKey = "think" | "read" | "list" | "edit" | "write" | "shell" | "code" | "search" | "web" | "browser" | "agent" | "plan" | "mcp" | "paseo" | "ask" | "skill" | "other";
+export type LookKey = "think" | "read" | "list" | "edit" | "write" | "shell" | "code" | "search" | "web" | "browser" | "agent" | "plan" | "mcp" | "paseo" | "ask" | "speak" | "skill" | "other";
 
 /**
  * 类别色与 Agent 观测台（agent-observatory 的 laneLooks / kindLooks）一致：思考紫、读文件蓝、搜索靛、改文件绿、
@@ -44,6 +44,7 @@ export const looks: Record<LookKey, { label: string; icon: string; hue: Hue }> =
   agent: { get label() { return t("modelLook.agent"); }, icon: "Bot", hue: "fuchsia" },
   plan: { get label() { return t("modelLook.plan"); }, icon: "ListChecks", hue: "teal" },
   ask: { get label() { return t("modelLook.ask"); }, icon: "MessageCircleQuestionMark", hue: "amber" },
+  speak: { get label() { return t("modelLook.speak"); }, icon: "MicVocal", hue: "pink" },
   mcp: { get label() { return t("modelLook.mcp"); }, icon: "Plug", hue: "pink" },
   paseo: { get label() { return t("modelLook.paseo"); }, icon: "Workflow", hue: "sky" },
   skill: { get label() { return t("modelLook.skill"); }, icon: "Sparkles", hue: "lime" },
@@ -68,7 +69,7 @@ export const VIVID_CATEGORY_HUES = {
 /** 本地补丁：折叠摘要里的类别计数名，与行标题一致（读取、编辑、命令……）。 */
 export const COUNT_LABELS: Record<LookKey, string> = translatedTable({
   think: "modelCount.think", read: "modelCount.read", list: "modelCount.list", edit: "modelCount.edit", write: "modelCount.write", shell: "modelCount.shell", code: "modelCount.code", search: "modelCount.search", web: "modelCount.web",
-  agent: "modelCount.agent", plan: "modelCount.plan", ask: "modelCount.ask", mcp: "modelCount.mcp", paseo: "modelCount.paseo", skill: "modelCount.skill", browser: "modelCount.browser", other: "modelCount.other",
+  agent: "modelCount.agent", plan: "modelCount.plan", ask: "modelCount.ask", speak: "modelCount.speak", mcp: "modelCount.mcp", paseo: "modelCount.paseo", skill: "modelCount.skill", browser: "modelCount.browser", other: "modelCount.other",
 });
 
 export function isLookKey(value: string): value is LookKey {
@@ -244,6 +245,7 @@ export function lookFor(name: string, detail: DetailLike, presentation: { catego
   if (detailType === "plan") return "plan";
   if (presentation.label === "Skill") return "skill";
   if (presentation.label === "Ask Question") return "ask";
+  if (presentation.label === "Speak") return "speak";
   if (presentation.label === "Tasks") return "plan";
   if (presentation.label.startsWith("Paseo ")) return "paseo";
   if (presentation.label === "Exa Web Search" || presentation.label === "Exa Web Fetch") return "web";
