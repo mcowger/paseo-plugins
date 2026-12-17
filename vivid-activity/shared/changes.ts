@@ -4,13 +4,16 @@ import {
   diffStatsFromUnifiedDiff,
   exactDiffStatsForDetail,
   extractApplyPatchEdits,
+  extractOmpEditEdits,
   formatError,
   hasEditDiffContent,
   isApplyPatchTool,
   isHostTruncatedDiff,
+  isOmpEditTool,
   MAX_DIFF_CHARS,
   normalizeToolCallDetail,
   withMetadataEditDiff,
+  type ApplyPatchEdit,
 } from "./presentation";
 import { exitCodeOf } from "./vivid-model";
 
@@ -213,6 +216,32 @@ function patchChanges(item: ToolLike, cwd: string | null | undefined): CallChang
   return changes.result() ?? ONE_UNCOUNTED;
 }
 
+function multiFileEditChanges(edits: ApplyPatchEdit[], cwd: string | null | undefined): CallChanges | null {
+  if (edits.length > MAX_CALL_FILES) return ONE_UNCOUNTED;
+  const changes = collector(cwd);
+  for (const edit of edits) {
+    const detail = {
+      type: "edit" as const,
+      filePath: edit.filePath,
+      unifiedDiff: edit.unifiedDiff,
+      ...(edit.oldString !== undefined ? { oldString: edit.oldString } : {}),
+      ...(edit.newString !== undefined ? { newString: edit.newString } : {}),
+    };
+    if (!hasEditDiffContent(detail)) {
+      changes.skip();
+      continue;
+    }
+    const stats = exactDiffStatsForDetail(detail);
+    if (!stats) {
+      changes.skip();
+      continue;
+    }
+    if (stats.additions + stats.deletions === 0) continue;
+    changes.add(edit.filePath, stats.additions, stats.deletions);
+  }
+  return changes.result();
+}
+
 /**
  * Lines a finished call added and removed per file, and its changes whose lines are not known; null when it is not a
  * change (not finished, not an edit, write or patch, or an edit that changed nothing). `normalized`: the call's detail
@@ -221,6 +250,10 @@ function patchChanges(item: ToolLike, cwd: string | null | undefined): CallChang
 export function toolChanges(item: ToolLike, cwd?: string | null, normalized?: ToolCallDetail): CallChanges | null {
   if (item.status !== "completed") return null;
   if (isApplyPatchTool(item.name)) return patchChanges(item, cwd);
+  if (item.detail.type === "unknown" && isOmpEditTool(item.name)) {
+    const edits = extractOmpEditEdits(item.detail.input, item.detail.output);
+    if (edits.length > 0) return multiFileEditChanges(edits, cwd);
+  }
   const detail = normalized ?? normalizeToolCallDetail(withMetadataEditDiff(item).detail, item.name);
   if (detail.type === "write") return ONE_UNCOUNTED;
   if (detail.type !== "edit" || !detail.filePath) return null;

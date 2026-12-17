@@ -137,6 +137,36 @@ describe("a patch, file by file (0.8.0)", () => {
     expect(toolChanges(call("apply_patch", { type: "unknown", input: null, output: null }), cwd)).toEqual(ONE_UNCOUNTED);
   });
 
+  it("counts each file of an OMP multi-file edit result, and input hunks when the result has none", () => {
+    const output = {
+      content: [{ type: "text", text: "[/home/user/demo-app/src/a.ts]" }],
+      details: {
+        perFileResults: [
+          { path: `${cwd}/src/a.ts`, diff: "-1|old\n+1|new\n 2|keep", op: "update" },
+          { path: `${cwd}/src/b.ts`, diff: " 1|keep\n-2|gone\n+2|added\n+3|more", op: "update" },
+        ],
+      },
+    };
+    expect(toolChanges(call("edit", { type: "unknown", input: { input: "@@:open src/a.ts\n@@:find\nold\n@@:rep\nnew" }, output }), cwd))
+      .toEqual(counted(["src/a.ts", 1, 1], ["src/b.ts", 2, 1]));
+
+    const input = "@@:open src/c.ts\n@@:find\nold\n@@:rep\nnew\n@@:open src/d.ts\n@@:find\nremove\n@@:rep\n";
+    expect(toolChanges(call("edit", { type: "unknown", input: { input }, output: null }), cwd))
+      .toEqual(counted(["src/c.ts", 1, 1], ["src/d.ts", 0, 1]));
+
+    const cut = {
+      details: {
+        perFileResults: [
+          { path: "src/e.ts", diff: `@@ -1,1 +1,400 @@\n${"+line\n".repeat(400)}\n...[truncated 52000 chars]`, op: "update" },
+        ],
+      },
+    };
+    expect(toolChanges(call("edit", { type: "unknown", input: { input: "@@:open src/e.ts\n@@:find\nx\n@@:rep\ny" }, output: cut }), cwd))
+      .toEqual(ONE_UNCOUNTED);
+    expect(toolChanges(call("edit", { type: "unknown", input: { input: "@@:open src/f.ts\n@@:find\nx\n@@:rep\ny" }, output: null }, { status: "running" }), cwd))
+      .toBeNull();
+  });
+
   it("counts OpenCode's per-file patch metadata, each file from its own diff", () => {
     const metadata = { files: [
       { file: "src/a.ts", status: "modified", patch: "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1,2 @@\n-a\n+b\n+c" },

@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { Text, View, type TextStyle, type ViewStyle } from "react-native";
 import { changePath, commandHead, fileId } from "../shared/changes";
 import type { FoldFail, FoldFile } from "../shared/fold";
-import { extractApplyPatchEdits, isApplyPatchTool, normalizeToolCallDetail, splitFileDisplay, stripLeadingCwdCd, truncateDirFront } from "../shared/presentation";
+import { extractApplyPatchEdits, extractOmpEditEdits, isApplyPatchTool, isOmpEditTool, normalizeToolCallDetail, splitFileDisplay, stripLeadingCwdCd, truncateDirFront } from "../shared/presentation";
 import { DiffBlocks, Glyph } from "./diffstat";
 import { hue } from "./kit";
 import { cuiTextEscape } from "./web";
@@ -34,6 +34,11 @@ export function changedPath(item: Item | null, file: string, cwd: string | null)
   if (!item) return null;
   if (isApplyPatchTool(item.name)) {
     const edits = extractApplyPatchEdits(item.detail, item.detail.type === "unknown" ? item.detail.output : undefined, item.metadata);
+    const edit = edits.find((each) => fileId(each.filePath, cwd) === file);
+    if (edit) return changePath(edit.filePath, cwd);
+  }
+  if (isOmpEditTool(item.name) && item.detail.type === "unknown") {
+    const edits = extractOmpEditEdits(item.detail.input, item.detail.output);
     const edit = edits.find((each) => fileId(each.filePath, cwd) === file);
     if (edit) return changePath(edit.filePath, cwd);
   }

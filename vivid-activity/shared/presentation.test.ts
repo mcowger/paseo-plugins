@@ -74,7 +74,9 @@ import {
   isAskTool,
   extractCodeInput,
   extractApplyPatchEdits,
+  extractOmpEditEdits,
   isApplyPatchTool,
+  isOmpEditTool,
   previewText,
   parseOpencodeSearchContent,
   relativeToRoot,
@@ -702,6 +704,75 @@ describe("colorful activity presentation", () => {
     expect(isApplyPatchTool("mcp__codex__apply_patch")).toBe(true);
     expect(isApplyPatchTool("patch")).toBe(true);
     expect(isApplyPatchTool("edit")).toBe(false);
+    expect(isOmpEditTool("edit")).toBe(true);
+    expect(isOmpEditTool("Edit")).toBe(true);
+    expect(isOmpEditTool("functions.edit")).toBe(true);
+  });
+
+  it("recovers every file of an OMP multi-file edit result", () => {
+    const output = {
+      content: [{ type: "text", text: "[/project/src/a.ts]\n1:new" }],
+      details: {
+        diff: "-1|old\n+1|new\n 2|keep",
+        firstChangedLine: 1,
+        perFileResults: [
+          { path: "/project/src/a.ts", diff: "-1|old\n+1|new\n 2|keep", firstChangedLine: 1, op: "update", oldText: "old\nkeep\n", newText: "new\nkeep\n" },
+          { path: "/project/src/b.ts", diff: " 1|same\n-2|gone\n+2|added", firstChangedLine: 2, op: "update", snapshotsPruned: true },
+        ],
+      },
+    };
+
+    expect(extractOmpEditEdits({ input: "@@:open /project/src/a.ts\n@@:find\nold\n@@:rep\nnew\n" }, output)).toEqual([
+      {
+        filePath: "/project/src/a.ts",
+        operation: "update",
+        unifiedDiff: "-1|old\n+1|new\n 2|keep",
+        oldString: "old\nkeep\n",
+        newString: "new\nkeep\n",
+      },
+      {
+        filePath: "/project/src/b.ts",
+        operation: "update",
+        unifiedDiff: " 1|same\n-2|gone\n+2|added",
+      },
+    ]);
+    // A single-file result under an older host shape still has its exact diff and file path.
+    expect(extractOmpEditEdits(
+      { input: "@@:open /project/src/a.ts\n@@:find\nold\n@@:rep\nnew\n" },
+      { content: [], details: { path: "/project/src/a.ts", diff: "-1|old\n+1|new", op: "update" } },
+    )).toEqual([
+      { filePath: "/project/src/a.ts", operation: "update", unifiedDiff: "-1|old\n+1|new" },
+    ]);
+  });
+
+  it("reads files and hunks from OMP edit input when the result carries no per-file details", () => {
+    const input = [
+      '@@:open "src/with space.ts"',
+      "@@:find",
+      "old",
+      "@@:rep",
+      "new",
+      "@@:find",
+      "place",
+      "@@:after",
+      "inserted",
+      "@@:open src/b.ts",
+      "@@:find",
+      "\\@@:rep",
+      "@@:repn",
+      "literal",
+      "@@:open src/not-a-file.ts all",
+      "*** End Patch",
+    ].join("\n");
+
+    expect(extractOmpEditEdits({ input }, null)).toEqual([
+      { filePath: "src/with space.ts", operation: "update", unifiedDiff: "@@\n-old\n+new\n@@\n+inserted" },
+      { filePath: "src/b.ts", operation: "update", unifiedDiff: "@@\n-@@:rep\n+literal" },
+    ]);
+    expect(extractOmpEditEdits({ input: "@@:open src/a.ts\n@@:find\nold\n@@:rep\n\n" }, null)).toEqual([
+      { filePath: "src/a.ts", operation: "update", unifiedDiff: "@@\n-old\n+" },
+    ]);
+    expect(extractOmpEditEdits({ input: "*** Begin Patch\n*** End Patch" }, null)).toEqual([]);
   });
 
   it("parses OpenCode patch grammar including environment and move directives", () => {

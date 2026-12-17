@@ -298,6 +298,71 @@ describe("colorful activity timeline transforms", () => {
     );
   });
 
+  it("emits one edit row per file of a recovered OMP multi-file edit", () => {
+    const input = [
+      "@@:open /project/src/a.ts",
+      "@@:find",
+      "old",
+      "@@:rep",
+      "new",
+      "@@:open /project/src/b.ts",
+      "@@:find",
+      "x",
+      "@@:rep",
+      "y",
+    ].join("\n");
+    const output = {
+      content: [{ type: "text", text: "[/project/src/a.ts]\n1:new\n\n[/project/src/b.ts]\n1:y" }],
+      details: {
+        perFileResults: [
+          { path: "/project/src/a.ts", diff: "-1|old\n+1|new", op: "update" },
+          { path: "/project/src/b.ts", diff: "-1|x\n+1|y", op: "update" },
+        ],
+      },
+    };
+
+    const result = transformToolCall({
+      phase: "complete",
+      item: toolCall({ type: "unknown", input: { input }, output }),
+    });
+
+    expect(result?.items.map((item) => item.id)).toEqual(["call-1:omp-edit:0", "call-1:omp-edit:1"]);
+    expect(result?.items.map((item) => item.data)).toEqual([
+      expect.objectContaining({
+        name: "edit",
+        detail: { type: "edit", filePath: "/project/src/a.ts", unifiedDiff: "-1|old\n+1|new" },
+        presentation: expect.objectContaining({ label: "Edit", summary: "/project/src/a.ts", diffStats: { additions: 1, deletions: 1 } }),
+      }),
+      expect.objectContaining({
+        detail: { type: "edit", filePath: "/project/src/b.ts", unifiedDiff: "-1|x\n+1|y" },
+        part: 1,
+        presentation: expect.objectContaining({ label: "Edit", summary: "/project/src/b.ts", diffStats: { additions: 1, deletions: 1 } }),
+      }),
+    ]);
+  });
+
+  it("draws a running OMP multi-file edit from its input hunks", () => {
+    const input = "@@:open src/a.ts\n@@:find\nold\n@@:rep\nnew\n@@:open src/b.ts\n@@:find\nold\n@@:repn\nall";
+    const result = transformToolCall({
+      phase: "streaming",
+      item: toolCall({ type: "unknown", input: { input }, output: null }, "running"),
+    });
+
+    expect(result?.items).toHaveLength(2);
+    expect(result?.items.map((item) => item.data)).toEqual([
+      expect.objectContaining({
+        status: "running",
+        detail: { type: "edit", filePath: "src/a.ts", unifiedDiff: "@@\n-old\n+new" },
+        presentation: expect.objectContaining({ label: "Edit", summary: "src/a.ts", diffStats: { additions: 1, deletions: 1 } }),
+      }),
+      expect.objectContaining({
+        status: "running",
+        detail: { type: "edit", filePath: "src/b.ts", unifiedDiff: "@@\n-old\n+all" },
+        part: 1,
+      }),
+    ]);
+  });
+
   it("leaves Paseo's own agent messages to Paseo", () => {
     const result = transformToolCall({
       phase: "complete",

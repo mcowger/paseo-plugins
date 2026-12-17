@@ -196,6 +196,25 @@ describe("fold index rows", () => {
       expect(firstOnly).toMatchObject({ look: "edit", nc: 1 });
     });
 
+    it("draws and counts every file of a multi-file OMP edit", () => {
+      const output = {
+        content: [{ type: "text", text: "[/home/user/demo-app/src/a.ts]" }],
+        details: {
+          perFileResults: [
+            { path: `${cwd}/src/a.ts`, diff: "-1|old\n+1|new", op: "update" },
+            { path: "docs/new.md", diff: "+1|new", op: "create" },
+          ],
+        },
+      };
+      const row = wireRowFromEntry(entry(48, call("edit", { type: "unknown", input: { input: "@@:open src/a.ts\n@@:find\nold\n@@:rep\nnew" }, output })), undefined, cwd)!;
+      expect(row).toMatchObject({ look: "edit", ch: [[fileId("src/a.ts"), 1, 1], [fileId("docs/new.md"), 1, 0]] });
+      expect(indexRowFromWire(row)).toMatchObject({ changes: [{ added: 1, removed: 1 }, { added: 1, removed: 0 }] });
+      expect(toolLook({
+        name: "edit",
+        detail: { type: "unknown", input: { input: "@@:open docs/new.md\n@@:find\nx\n@@:rep\ny" }, output: { details: { perFileResults: [{ path: "docs/new.md", diff: "+x", op: "create" }] } } },
+      } as never)).toBe("write");
+    });
+
     it("passes the Agent's directory through a page", () => {
       const edit = call("Edit", { type: "edit", filePath: `${cwd}/src/a.ts`, oldString: "a", newString: "b" });
       expect(wirePageFromEntries([entry(1, edit)], () => null, cwd).rows[0]).toMatchObject({ ch: [[fileId("src/a.ts"), 1, 1]] });

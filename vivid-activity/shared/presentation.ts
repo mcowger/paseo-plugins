@@ -1945,6 +1945,8 @@ export interface ApplyPatchEdit {
   filePath: string;
   operation: ApplyPatchOperation;
   unifiedDiff: string;
+  oldString?: string;
+  newString?: string;
 }
 
 function parseJsonString(value: string): unknown {
@@ -2065,9 +2067,13 @@ function normalizePatchOperation(value: unknown): ApplyPatchOperation | undefine
   switch (value) {
     case "add":
     case "added":
+    case "create":
+    case "created":
       return "add";
     case "delete":
     case "deleted":
+    case "remove":
+    case "removed":
       return "delete";
     case "update":
     case "updated":
@@ -2170,6 +2176,171 @@ export function extractApplyPatchEdits(
 
 export function isApplyPatchTool(toolName: string): boolean {
   return applyPatchToolName(toolName);
+}
+
+const MAX_OMP_EDIT_FILES = 64;
+
+export function isOmpEditTool(toolName: string): boolean {
+  return normalizePiToolName(toolName) === "edit";
+}
+
+function ompEditPath(raw: string): string | undefined {
+  const value = raw.trim();
+  if (!value) return undefined;
+  if (value.startsWith('"')) {
+    const parsed = parseJsonString(value);
+    return typeof parsed === "string" && parsed ? parsed : undefined;
+  }
+  // OMP rejects `@@:open path all`; `@@:repn` is the way to replace every match.
+  return /(?:^|\s)all$/i.test(value) ? undefined : value;
+}
+
+function ompEditFromRecord(entry: Record<string, unknown>): ApplyPatchEdit | undefined {
+  const filePathValue = entry.path ?? entry.filePath ?? entry.file;
+  if (typeof filePathValue !== "string" || !filePathValue.trim()) return undefined;
+  const operation =
+    normalizePatchOperation(entry.op) ??
+    normalizePatchOperation(entry.operation) ??
+    normalizePatchOperation(entry.type) ??
+    normalizePatchOperation(entry.kind) ??
+    "update";
+  const unifiedDiff =
+    typeof entry.diff === "string"
+      ? entry.diff
+      : typeof entry.unifiedDiff === "string"
+        ? entry.unifiedDiff
+        : "";
+  const oldString =
+    typeof entry.oldText === "string"
+      ? entry.oldText
+      : typeof entry.oldString === "string"
+        ? entry.oldString
+        : undefined;
+  const newString =
+    typeof entry.newText === "string"
+      ? entry.newText
+      : typeof entry.newString === "string"
+        ? entry.newString
+        : undefined;
+  return {
+    filePath: filePathValue.trim(),
+    operation,
+    unifiedDiff,
+    ...(oldString !== undefined ? { oldString } : {}),
+    ...(newString !== undefined ? { newString } : {}),
+  };
+}
+
+function ompResultEditEdits(output: unknown): ApplyPatchEdit[] {
+  let decoded = unwrapProviderOutput(output);
+  if (typeof decoded === "string" && decoded.trimStart().startsWith("{") && decoded.length <= 1_000_000) {
+    const parsed = parseJsonString(decoded);
+    if (isRecord(parsed)) decoded = parsed;
+  }
+  const candidates: Record<string, unknown>[] = [];
+  const addCandidate = (value: unknown) => {
+    if (isRecord(value) && !candidates.includes(value)) candidates.push(value);
+  };
+  addCandidate(decoded);
+  if (isRecord(decoded)) {
+    addCandidate(decoded.details);
+    addCandidate(decoded.result);
+    if (isRecord(decoded.details)) {
+      addCandidate(decoded.details.result);
+    }
+  }
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate.perFileResults)) {
+      const edits = candidate.perFileResults.flatMap((entry) => {
+        if (!isRecord(entry)) return [];
+        const edit = ompEditFromRecord(entry);
+        return edit ? [edit] : [];
+      });
+      if (edits.length > 0) return edits.length > MAX_OMP_EDIT_FILES ? [] : edits;
+    }
+    const single = ompEditFromRecord(candidate);
+    if (single) return [single];
+  }
+  return [];
+}
+
+function ompInputEditEdits(input: unknown): ApplyPatchEdit[] {
+  const text = applyPatchInput(input);
+  if (!text || !text.includes("@@:open")) return [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  if (lines.at(-1) === "") lines.pop();
+
+  const edits: ApplyPatchEdit[] = [];
+  const escapedHeader = /^\\+@@:/;
+  const escapedEndPatch = /^\\+\*{3}[ \t][ \t\r\f]*end[ \t\r\f]+patch[ \t\r\f]*$/i;
+  const endPatch = /^\*{3}[ \t][ \t\r\f]*end[ \t\r\f]+patch[ \t\r\f]*$/i;
+  let current: { filePath: string; hunks: string[] } | undefined;
+  let find: string[] | undefined;
+  let action: "replace" | "insert" | undefined;
+  let body: string[] | undefined;
+
+  const flushHunk = () => {
+    if (current && action) {
+      const oldLines = action === "replace" ? (find ?? []) : [];
+      const newLines = body ?? [];
+      if (oldLines.length > 0 || newLines.length > 0) {
+        current.hunks.push("@@");
+        for (const line of oldLines) current.hunks.push(`-${line}`);
+        for (const line of newLines) current.hunks.push(`+${line}`);
+      }
+    }
+    find = undefined;
+    action = undefined;
+    body = undefined;
+  };
+
+  const flushFile = () => {
+    flushHunk();
+    if (!current) return;
+    edits.push({ filePath: current.filePath, operation: "update", unifiedDiff: current.hunks.join("\n") });
+    current = undefined;
+  };
+
+  for (const line of lines) {
+    if (line === "@@:open" || line.startsWith("@@:open ")) {
+      flushFile();
+      const filePath = line.startsWith("@@:open ") ? ompEditPath(line.slice(8)) : undefined;
+      current = filePath ? { filePath, hunks: [] } : undefined;
+      continue;
+    }
+    if (line === "@@:find") {
+      flushHunk();
+      find = [];
+      continue;
+    }
+    if (line === "@@:rep" || line === "@@:repn" || line === "@@:before" || line === "@@:after") {
+      if (action) flushHunk();
+      action = line === "@@:rep" || line === "@@:repn" ? "replace" : "insert";
+      body = [];
+      continue;
+    }
+    if (line.startsWith("@@:")) {
+      flushHunk();
+      continue;
+    }
+    if (endPatch.test(line)) continue;
+    const content = escapedHeader.test(line) || escapedEndPatch.test(line) ? line.slice(1) : line;
+    if (action) body?.push(content);
+    else if (find) find.push(content);
+  }
+  flushFile();
+  return edits.length > MAX_OMP_EDIT_FILES ? [] : edits;
+}
+
+/**
+ * Files changed by OMP's batch `edit` tool (input `@@:open path` sections). Paseo's OMP mapper recognizes a single-file
+ * result from its top-level `path`, but leaves multi-file results as an unknown tool call: the result then carries one
+ * entry per file under `details.perFileResults`, while the input lists the files and their find/rep hunks.
+ */
+export function extractOmpEditEdits(input: unknown, output: unknown): ApplyPatchEdit[] {
+  const fromResult = ompResultEditEdits(output);
+  if (fromResult.length > 0) return fromResult;
+  return ompInputEditEdits(input);
 }
 
 export function diffStatsFromUnifiedDiff(unifiedDiff: string): DiffStats {

@@ -21,7 +21,7 @@ import {
   TOOL_CALL_RENDERER_KIND,
   TOOL_CALL_RENDERER_VERSION,
 } from "../shared/timeline";
-import { extractApplyPatchEdits, isApplyPatchTool } from "../shared/presentation";
+import { extractApplyPatchEdits, extractOmpEditEdits, isApplyPatchTool, isOmpEditTool, type ApplyPatchEdit } from "../shared/presentation";
 import { foldRuntime } from "./fold-runtime";
 
 type ReasoningTransformer = PluginTimelineTransformerContribution<"reasoning">["transform"];
@@ -98,29 +98,24 @@ export const transformReasoning: ReasoningTransformer = ({ item, phase }) => {
   return withRole(key, streaming, () => (streaming ? build() : remember(`r|${key}|${item.text.slice(0, 64)}`, build)), !streaming);
 };
 
-function transformApplyPatch(item: ToolCallItem) {
-  const edits = extractApplyPatchEdits(
-    item.detail,
-    item.detail.type === "unknown" ? item.detail.output : undefined,
-    item.metadata,
-  );
-  if (edits.length === 0) return undefined;
-
+function transformFileEdits(item: ToolCallItem, edits: ApplyPatchEdit[], idSuffix: string, name: string) {
   return {
     items: edits.map((edit, index) => {
       const data = createToolCallData({
         ...item,
-        name: "apply_patch",
+        name,
         detail: {
           type: "edit",
           filePath: edit.filePath,
           unifiedDiff: edit.unifiedDiff,
+          ...(edit.oldString !== undefined ? { oldString: edit.oldString } : {}),
+          ...(edit.newString !== undefined ? { newString: edit.newString } : {}),
         },
       });
       const label = edit.operation === "add" ? "Add" : edit.operation === "delete" ? "Delete" : "Edit";
       return {
         type: "plugin" as const,
-        id: `${item.callId}:apply-patch:${index}`,
+        id: `${item.callId}:${idSuffix}:${index}`,
         kind: TOOL_CALL_RENDERER_KIND,
         version: TOOL_CALL_RENDERER_VERSION,
         data: {
@@ -135,8 +130,16 @@ function transformApplyPatch(item: ToolCallItem) {
 
 function toolRows(item: ToolCallItem): PluginTimelineTransformResult {
   if (isApplyPatchTool(item.name)) {
-    const transformed = transformApplyPatch(item);
-    if (transformed) return transformed;
+    const edits = extractApplyPatchEdits(
+      item.detail,
+      item.detail.type === "unknown" ? item.detail.output : undefined,
+      item.metadata,
+    );
+    if (edits.length > 0) return transformFileEdits(item, edits, "apply-patch", "apply_patch");
+  }
+  if (isOmpEditTool(item.name) && item.detail.type === "unknown") {
+    const edits = extractOmpEditEdits(item.detail.input, item.detail.output);
+    if (edits.length > 0) return transformFileEdits(item, edits, "omp-edit", item.name);
   }
   return {
     items: [

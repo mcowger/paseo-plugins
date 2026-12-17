@@ -96,7 +96,8 @@ describe("client mobile bundle compatibility", () => {
     // 396 → 400 KiB for the OMP intent field (schema, metadata reader and style), about 0.4 KiB.
     // 400 → 412 KiB for the Super Browser tool presentation (shared/super-browser.ts: kind detection, header
     // summaries and the MCP-result reader the rows share), about 8 KiB measured.
-    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(412 * 1024);
+    // 412 → 416 KiB for recovering OMP's multi-file batch edit calls (details.perFileResults and @@:open input hunks).
+    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(416 * 1024);
     expect(bundle).toContain("function ChangeStat");
     expect(bundle).toContain("function TurnTokens");
     expect(bundle).not.toMatch(/function (?:RunningLoader|LoaderFrame|FoldChanges|sparkleStops|shiftStops)\b/);
@@ -126,7 +127,8 @@ describe("client mobile bundle compatibility", () => {
     // local one in client/highlight.ts). The chunk still downloads only when one of its features is actually used
     // (client/fx.ts useFx(enabled)). Unreleased: 132 KiB — the shared settings schema and duration words it reaches
     // through client/settings-hooks.ts gained the whole-seconds and tool-name switches.
-    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(132 * 1024);
+    // 132 → 134 KiB for the shared OMP multi-file edit reader the expanded change list calls.
+    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(134 * 1024);
   });
 
   it("keeps the chunk independent of the eager fold and takeover state", async () => {

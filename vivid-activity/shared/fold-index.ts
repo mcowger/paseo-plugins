@@ -5,7 +5,7 @@ import { MAX_CALL_FILES, toolChanges, toolExitCode, type CallChanges } from "./c
 import { reasoningKey, toolKey, type IndexRow, type StepStatus } from "./fold";
 import { comparableResult, isForegroundNotice, noticeLook, readTaskNotice, rowResultText, TASK_NOTICE_TOOL, type ComparableResult } from "./notice";
 import { piNoticeStatus, readPiNotice } from "./pi-notice";
-import { extractApplyPatchEdits, isApplyPatchTool, normalizeToolCallDetail, resolveToolCallPresentation, withMetadataEditDiff } from "./presentation";
+import { extractApplyPatchEdits, extractOmpEditEdits, isApplyPatchTool, isOmpEditTool, normalizeToolCallDetail, resolveToolCallPresentation, withMetadataEditDiff } from "./presentation";
 import { pluginCardOf } from "./plugin-cards";
 import { TURN_TIME_RENDERER_KIND } from "./turn-time";
 import { lookFor, type LookKey } from "./vivid-model";
@@ -221,6 +221,10 @@ export function toolFacts(item: Pick<ToolItem, "name" | "detail" | "metadata"> &
   if (pi) return { look: pi.look, changes: null, exit: null };
   if (isApplyPatchTool(item.name)) {
     const edits = extractApplyPatchEdits(item.detail, item.detail?.type === "unknown" ? item.detail.output : undefined, item.metadata);
+    if (edits.length > 0) return { look: edits.every((edit) => edit.operation === "add") ? "write" : "edit", changes: toolChanges(item, cwd), exit: null };
+  }
+  if (isOmpEditTool(item.name) && item.detail?.type === "unknown") {
+    const edits = extractOmpEditEdits(item.detail.input, item.detail.output);
     if (edits.length > 0) return { look: edits.every((edit) => edit.operation === "add") ? "write" : "edit", changes: toolChanges(item, cwd), exit: null };
   }
   const detail = normalizeToolCallDetail(withMetadataEditDiff(item).detail, item.name);
