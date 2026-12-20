@@ -92,6 +92,15 @@ const MAX_VIEWERS_PER_SESSION = 16;
 const MAX_SESSIONS = 64;
 const SCREENCAST_WAIT_MS = 500;
 
+/** Mobile presets override UA/platform; desktop presets keep Chromium's native values. */
+function presetUserAgent(preset: (typeof DEVICE_PRESETS)[number] | undefined): {
+  userAgent?: string;
+  platform?: string;
+} {
+  if (!preset || !("userAgent" in preset)) return {};
+  return { userAgent: preset.userAgent, platform: preset.platform };
+}
+
 export interface BrowserRuntimeClient {
   connect(): Promise<{ epoch: number }>;
   /** `replaceLost` is internal authority; without it a lost runtime is reported, never replaced. */
@@ -1248,8 +1257,7 @@ export class SessionManager {
           captureScale,
           mobile: preset?.isMobile ?? false,
           touch: preset?.hasTouch ?? false,
-          userAgent: preserveEmulation ? session.userAgent : session.defaultUserAgent,
-          platform: preset?.platform ?? "",
+          ...presetUserAgent(preset),
         });
         session.viewport = { ...input.viewport };
         session.captureScale = captureScale;
@@ -1276,6 +1284,7 @@ export class SessionManager {
       // replay remembered dimensions nor change the capture's pixel resolution.
       const viewport = input.preserveDisplay ? session.viewport : preset.viewport;
       const captureScale = input.preserveDisplay ? session.captureScale : preset.captureScale;
+      const userAgent = presetUserAgent(preset);
       await this.request(session, "emulate", {
         width: viewport.width,
         height: viewport.height,
@@ -1283,13 +1292,12 @@ export class SessionManager {
         captureScale,
         mobile: preset.isMobile,
         touch: preset.hasTouch,
-        userAgent: preset.userAgent,
-        platform: preset.platform,
+        ...userAgent,
       });
       session.viewport = { ...viewport };
       session.devicePresetId = preset.id;
       session.captureScale = captureScale;
-      session.userAgent = preset.userAgent;
+      session.userAgent = userAgent.userAgent ?? session.defaultUserAgent;
       session.viewportGeneration += 1;
       // Emulation invalidates input geometry even when display dimensions stay
       // fixed. UA-sniffing sites can use Reload; never discard a draft automatically.
@@ -1779,14 +1787,15 @@ export class SessionManager {
       );
       const tabId =
         requestedTabId ?? (typeof identity.targetId === "string" ? identity.targetId : null);
-      const userAgent = boundedText(String(identity.userAgent ?? "Chromium"), 512);
+      const userAgent = boundedText(
+        String(identity.userAgent ?? "Chromium").replace("HeadlessChrome/", "Chrome/"),
+        512,
+      );
       await this.client.requestWorkspace(workspaceId, "emulate", {
         ...DEFAULT_VIEWPORT,
         deviceScaleFactor: 1,
         mobile: false,
         touch: false,
-        userAgent,
-        platform: "",
         ...(tabId ? { targetId: tabId } : {}),
       });
       const state = asRecord(

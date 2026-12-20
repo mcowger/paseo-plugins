@@ -8,6 +8,7 @@ class ConnectionFixture extends EventEmitter {
   isOpen = true;
   nextSession = 0;
   calls: { method: string; params: Record<string, unknown>; sessionId: string | undefined }[] = [];
+  results: Record<string, unknown> = {};
   intercept?: (method: string, sessionId?: string) => Promise<void>;
 
   async send<T>(
@@ -17,6 +18,7 @@ class ConnectionFixture extends EventEmitter {
   ): Promise<T> {
     this.calls.push({ method, params, sessionId: options.sessionId });
     await this.intercept?.(method, options.sessionId);
+    if (method in this.results) return this.results[method] as T;
     if (method === "Target.getTargets") {
       return {
         targetInfos: ["a", "b"].map((targetId) => ({
@@ -43,6 +45,9 @@ interface RuntimeControl {
   targetId: string | null;
   viewport: DeviceEmulation;
   emulationAppliedPage: CdpSession | null;
+  userAgentOverriddenPage: CdpSession | null;
+  headed: boolean;
+  applyEmulation(page: CdpSession, device: DeviceEmulation): Promise<void>;
   screencastActive: boolean;
   screencastFrame: unknown;
   attachmentGeneration: number;
@@ -84,6 +89,8 @@ function fixture() {
     targetId: "a",
     viewport: { ...pixel },
     emulationAppliedPage: previous,
+    userAgentOverriddenPage: null,
+    headed: false,
   });
   return { runtime, connection, previous, control };
 }
@@ -115,6 +122,97 @@ function assertDeviceRestored(connection: ConnectionFixture, sessionId: string) 
 }
 
 describe("session-owned device emulation restoration", () => {
+  it("clears a mobile user-agent override when a headed desktop preset is applied", async () => {
+    const { runtime, connection, previous, control } = fixture();
+    control.headed = true;
+    control.userAgentOverriddenPage = previous;
+    control.viewport = {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+      touch: false,
+    };
+    await control.applyEmulation(previous, control.viewport);
+    expect(
+      connection.calls.find((call) => call.method === "Emulation.setUserAgentOverride")?.params,
+    ).toEqual({ userAgent: "" });
+    expect(control.userAgentOverriddenPage).toBeNull();
+    await runtime.shutdown();
+  });
+
+  it("replaces only the headless marker with coherent metadata on a headless desktop runtime", async () => {
+    const { runtime, connection, previous, control } = fixture();
+    connection.results = {
+      "Page.getFrameTree": { frameTree: { frame: { id: "root" } } },
+      "Page.createIsolatedWorld": { executionContextId: 7 },
+      "Runtime.evaluate": {
+        result: {
+          value: {
+            userAgent:
+              "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            platform: "Linux x86_64",
+            metadata: {
+              brands: [
+                { brand: "Chromium", version: "159" },
+                { brand: "Not/A)Brand", version: "8" },
+              ],
+              fullVersionList: [
+                { brand: "Chromium", version: "159.0.8154.112" },
+                { brand: "Not/A)Brand", version: "8.0.0.0" },
+              ],
+              platform: "Linux",
+              platformVersion: "",
+              architecture: "x86",
+              model: "",
+              mobile: false,
+              bitness: "64",
+              wow64: false,
+            },
+          },
+        },
+      },
+    };
+    control.viewport = {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+      touch: false,
+    };
+    control.userAgentOverriddenPage = previous;
+    await control.applyEmulation(previous, control.viewport);
+    const overrides = connection.calls.filter(
+      (call) => call.method === "Emulation.setUserAgentOverride",
+    );
+    expect(overrides.map((call) => call.params)).toEqual([
+      { userAgent: "" },
+      {
+        userAgent:
+          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+        platform: "Linux x86_64",
+        userAgentMetadata: {
+          brands: [
+            { brand: "Chromium", version: "159" },
+            { brand: "Not/A)Brand", version: "8" },
+          ],
+          fullVersionList: [
+            { brand: "Chromium", version: "159.0.8154.112" },
+            { brand: "Not/A)Brand", version: "8.0.0.0" },
+          ],
+          platform: "Linux",
+          platformVersion: "",
+          architecture: "x86",
+          model: "",
+          mobile: false,
+          bitness: "64",
+          wow64: false,
+        },
+      },
+    ]);
+    await runtime.shutdown();
+  });
+
   it("restores full retained settings before publishing a newly selected target", async () => {
     const { runtime, connection, control } = fixture();
     const publications: (CdpSession | null)[] = [];

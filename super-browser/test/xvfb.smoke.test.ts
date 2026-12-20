@@ -127,8 +127,8 @@ async function harness(env: Record<string, string | undefined>, virtualDisplay?:
 }
 
 describe.skipIf(!available)("private Xvfb hover (Linux)", () => {
-  it("stays headless without the opt-in and lets an explicit false override the environment", async () => {
-    const unset = await harness({ PASEO_SUPER_BROWSER_XVFB: undefined });
+  it("stays headless with opt-out and lets an explicit false override the environment", async () => {
+    const unset = await harness({ PASEO_SUPER_BROWSER_XVFB: "0" });
     try {
       const viewer = await unset.attach();
       expect(displayDirectories(unset.root)).toEqual([]);
@@ -148,8 +148,8 @@ describe.skipIf(!available)("private Xvfb hover (Linux)", () => {
     }
   }, 60_000);
 
-  it("opts in to hover after desktop, mobile, desktop and recovers an explicit reconnect after display death", async () => {
-    const h = await harness({ PASEO_SUPER_BROWSER_XVFB: "1" });
+  it("uses a private display by default for hover after desktop, mobile, desktop and recovers an explicit reconnect after display death", async () => {
+    const h = await harness({ PASEO_SUPER_BROWSER_XVFB: undefined });
     try {
       const first = await h.attach();
       const control = await h.control(first.viewerToken);

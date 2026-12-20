@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rm } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
+import { z } from "zod";
 import { canUseCaptureDensity, captureDensitySchema } from "../shared/capture-density";
 
 import { captureDimensions, DEFAULT_JPEG_QUALITY } from "../shared/capture-settings";
@@ -92,6 +93,39 @@ const DAEMON_EXIT_WAIT_MS = 5_000;
 // Cursor decoration must not hold the serialized input/video fence while page
 // scripts are busy. A missed sample leaves input and its cleanup unchanged.
 const CURSOR_SAMPLE_TIMEOUT_MS = 250;
+const GPU_CHROMIUM_ARGUMENTS = [
+  "--enable-gpu",
+  "--use-angle=vulkan",
+  "--enable-features=Vulkan",
+] as const;
+const USER_AGENT_PROBE = `(() => {
+  if (!globalThis.isSecureContext || !navigator.userAgentData) return null;
+  const data = navigator.userAgentData;
+  return data
+    .getHighEntropyValues([
+      "platformVersion",
+      "architecture",
+      "bitness",
+      "model",
+      "wow64",
+      "fullVersionList",
+    ])
+    .then((high) => ({
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      metadata: {
+        brands: data.brands,
+        mobile: data.mobile,
+        platform: data.platform,
+        fullVersionList: high.fullVersionList,
+        platformVersion: high.platformVersion,
+        architecture: high.architecture,
+        bitness: high.bitness,
+        model: high.model,
+        wow64: high.wow64,
+      },
+    }));
+})()`;
 
 export class AgentBrowserUnavailableError extends Error {
   override readonly name = "AgentBrowserUnavailableError";
@@ -102,6 +136,61 @@ export class AgentBrowserIncompatibleError extends Error {
 }
 
 export { CdpUnknownOutcomeError as UnknownMutationOutcomeError };
+
+const userAgentBrandSchema = z.object({
+  brand: z.string().min(1).max(64),
+  version: z.string().min(1).max(64),
+});
+
+const nativeUserAgentSchema = z.object({
+  userAgent: z.string().min(1).max(512),
+  platform: z.string().max(64),
+  metadata: z.object({
+    brands: z.array(userAgentBrandSchema).min(1).max(8),
+    fullVersionList: z.array(userAgentBrandSchema).min(1).max(8).optional(),
+    platform: z.string().max(64),
+    platformVersion: z.string().max(64),
+    architecture: z.string().max(64),
+    model: z.string().max(64),
+    mobile: z.boolean(),
+    bitness: z.string().max(8).optional(),
+    wow64: z.boolean().optional(),
+  }),
+});
+
+type NativeUserAgent = z.infer<typeof nativeUserAgentSchema>;
+
+interface RuntimeEvaluateReply {
+  result?: { value?: unknown };
+  exceptionDetails?: unknown;
+}
+
+let linuxGpuProbe: Promise<boolean> | null = null;
+
+async function linuxGpuAccelerationAvailable(): Promise<boolean> {
+  if (process.platform !== "linux") return false;
+  linuxGpuProbe ??= (async () => {
+    try {
+      const devices = await readdir("/dev/dri");
+      if (!devices.some((name) => name.startsWith("renderD"))) return false;
+      for (const directory of [
+        "/usr/share/vulkan/icd.d",
+        "/etc/vulkan/icd.d",
+        "/usr/local/share/vulkan/icd.d",
+      ]) {
+        try {
+          if ((await readdir(directory)).some((name) => name.endsWith(".json"))) return true;
+        } catch {
+          // Try the next standard Vulkan ICD directory.
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  })();
+  return linuxGpuProbe;
+}
 
 export interface BrowserViewport {
   width: number;
@@ -305,6 +394,9 @@ export class AgentBrowserRuntime {
   private targetId: string | null = null;
   private viewport: DeviceEmulation | null = null;
   private emulationAppliedPage: CdpSession | null = null;
+  private userAgentOverriddenPage: CdpSession | null = null;
+  private nativeUserAgent: NativeUserAgent | null = null;
+  private nativeUserAgentPending: Promise<NativeUserAgent | null> | null = null;
   private attachmentGeneration = 0;
   private readonly capturePolicy = createCaptureTransportPolicy();
   private readonly screencastSourceTime = createScreencastSourceTime();
@@ -393,13 +485,18 @@ export class AgentBrowserRuntime {
       ? await prepareNativeVideoExtension(this.ipcDirectory)
       : null;
     this.assertRuntimeOpen();
+    const gpuAcceleration = await linuxGpuAccelerationAvailable();
+    this.assertRuntimeOpen();
     const existingArguments = process.env.PASEO_SUPER_BROWSER_CHROMIUM_ARGS;
     const chromiumArguments = [
-      existingArguments,
       // agent-browser creates the launch page itself. Chromium's default
       // startup window otherwise leaves an additional chrome://newtab page.
       "--no-startup-window",
+      "--disable-blink-features=AutomationControlled",
+      ...(gpuAcceleration ? GPU_CHROMIUM_ARGUMENTS : []),
       videoExtension ? `--allowlisted-extension-id=${NATIVE_VIDEO_EXTENSION_ID}` : undefined,
+      // Deployment arguments last so an explicit host override still wins.
+      existingArguments,
     ]
       .filter(Boolean)
       .join(",");
@@ -982,6 +1079,85 @@ export class AgentBrowserRuntime {
         { userAgent: device.userAgent, platform: device.platform ?? "" },
         { mutation: true },
       );
+      this.userAgentOverriddenPage = page;
+    } else {
+      await this.applyDesktopUserAgent(page);
+    }
+  }
+
+  /**
+   * Desktop presets keep Chromium's own UA, platform, and Client Hints. Only a
+   * headless build needs its "HeadlessChrome" marker replaced, and that override
+   * must carry full metadata or Chromium drops Client Hints altogether.
+   */
+  private async applyDesktopUserAgent(page: CdpSession): Promise<void> {
+    await this.clearUserAgentOverride(page);
+    if (this.headed) return;
+    const native = await this.resolveNativeUserAgent(page);
+    if (!native?.userAgent.includes("HeadlessChrome/")) return;
+    await page.send(
+      "Emulation.setUserAgentOverride",
+      {
+        userAgent: native.userAgent.replace("HeadlessChrome/", "Chrome/"),
+        platform: native.platform,
+        userAgentMetadata: native.metadata,
+      },
+      { mutation: true },
+    );
+    this.userAgentOverriddenPage = page;
+  }
+
+  private async clearUserAgentOverride(page: CdpSession): Promise<void> {
+    if (this.userAgentOverriddenPage !== page) return;
+    await page.send("Emulation.setUserAgentOverride", { userAgent: "" }, { mutation: true });
+    if (this.userAgentOverriddenPage === page) this.userAgentOverriddenPage = null;
+  }
+
+  private async resolveNativeUserAgent(page: CdpSession): Promise<NativeUserAgent | null> {
+    if (this.nativeUserAgent) return this.nativeUserAgent;
+    if (this.nativeUserAgentPending) return this.nativeUserAgentPending;
+    const pending = this.probeNativeUserAgent(page);
+    this.nativeUserAgentPending = pending;
+    try {
+      const native = await pending;
+      if (native) this.nativeUserAgent = native;
+      return native;
+    } finally {
+      if (this.nativeUserAgentPending === pending) this.nativeUserAgentPending = null;
+    }
+  }
+
+  private async probeNativeUserAgent(page: CdpSession): Promise<NativeUserAgent | null> {
+    try {
+      let contextId: number | undefined;
+      try {
+        const tree = await page.send<{ frameTree?: { frame?: { id?: string } } }>(
+          "Page.getFrameTree",
+        );
+        const frameId = tree?.frameTree?.frame?.id;
+        if (typeof frameId === "string") {
+          const world = await page.send<{ executionContextId?: unknown }>(
+            "Page.createIsolatedWorld",
+            { frameId, worldName: "super-browser-user-agent" },
+          );
+          if (typeof world?.executionContextId === "number") {
+            contextId = world.executionContextId;
+          }
+        }
+      } catch {
+        // Fall back to the page's main world when an isolated world cannot be created.
+      }
+      const params: Record<string, unknown> = {
+        expression: USER_AGENT_PROBE,
+        awaitPromise: true,
+        returnByValue: true,
+      };
+      if (contextId !== undefined) params.contextId = contextId;
+      const reply = await page.send<RuntimeEvaluateReply>("Runtime.evaluate", params);
+      const parsed = nativeUserAgentSchema.safeParse(reply?.result?.value);
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
     }
   }
 

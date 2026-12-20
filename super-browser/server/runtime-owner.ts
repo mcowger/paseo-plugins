@@ -56,8 +56,9 @@ interface RuntimeOwnerOptions {
   initialUrl?: string;
   headed?: boolean;
   /**
-   * Trusted opt-in for a private Linux Xvfb display. When omitted, each runtime creation reads
-   * PASEO_SUPER_BROWSER_XVFB from this process's environment and enables it only for "1".
+   * Trusted opt-in/opt-out for a private Linux Xvfb display. When omitted, each runtime
+   * creation reads PASEO_SUPER_BROWSER_XVFB from this process's environment: Linux uses a
+   * private display unless the value is "0", while other platforms stay headless unless "1".
    * Explicit false overrides the environment.
    */
   virtualDisplay?: boolean;
@@ -172,11 +173,14 @@ export async function createRuntimeOwner(
     videoLaunched: (owned) => owned.runtimeOptions.nativeVideo === true,
     async create(workspaceId) {
       const hash = createHash("sha256").update(workspaceId).digest("hex");
-      // Explicit headed mode uses the caller's real display. An opted-in hidden Linux mode
-      // gets a private virtual mouse so native pointer media survive emulation.
+      // Explicit headed mode uses the caller's real display. Hidden Linux browsers get a
+      // private virtual display by default (with hardware pointer media and GPU support);
+      // set PASEO_SUPER_BROWSER_XVFB=0 to keep them headless.
       let display: PrivateVirtualDisplay | null = null;
       let displayNotice: string | null = null;
-      const wantsDisplay = options.virtualDisplay ?? process.env.PASEO_SUPER_BROWSER_XVFB === "1";
+      const xvfb = process.env.PASEO_SUPER_BROWSER_XVFB;
+      const wantsDisplay =
+        options.virtualDisplay ?? (process.platform === "linux" ? xvfb !== "0" : xvfb === "1");
       if (!options.headed && wantsDisplay) {
         try {
           display = await createPrivateVirtualDisplay();

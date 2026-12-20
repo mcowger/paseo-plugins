@@ -1,12 +1,13 @@
-/** Device emulation facts and display sizes shared by the picker and server policy. */
+/**
+ * Device emulation facts and display sizes shared by the picker and server policy.
+ * Desktop presets leave Chromium's native user agent, platform, and Client Hints
+ * untouched so the browser reports one coherent fingerprint.
+ */
 const DESKTOP_CHROME_EMULATION = {
   deviceScaleFactor: 1,
   captureScale: 1,
   isMobile: false,
   hasTouch: false,
-  platform: "Win32",
-  userAgent:
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.8010.12 Safari/537.36",
 } as const;
 
 /** Larger desktop presets change resolution while retaining the same input and browser behavior. */

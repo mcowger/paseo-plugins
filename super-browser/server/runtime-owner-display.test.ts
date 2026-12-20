@@ -126,27 +126,41 @@ it("refuses runtime requests after private display loss", async () => {
   expect(fake.stop).toHaveBeenCalledTimes(1);
 });
 
-it("stays headless by default and for any environment value other than 1", async () => {
+it("stays headless with explicit PASEO_SUPER_BROWSER_XVFB=0 opt-out", async () => {
   const owner = await createRuntimeOwner();
-  for (const value of [undefined, "", "0", "true", "yes"]) {
-    vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", value);
-    await owner.create("default-fixture");
-  }
+  vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", "0");
+  await owner.create("disabled-fixture");
   expect(fake.display).not.toHaveBeenCalled();
-  for (const call of fake.runtime.mock.calls) {
-    expect(call[0]).toMatchObject({ headed: false });
-    expect(call[0]).not.toHaveProperty("launchEnvironment");
-  }
+  expect(fake.runtime.mock.calls[0]![0]).toMatchObject({ headed: false });
+  expect(fake.runtime.mock.calls[0]![0]).not.toHaveProperty("launchEnvironment");
 });
+
+it.skipIf(process.platform !== "linux")(
+  "uses a private display by default on Linux when Xvfb exists",
+  async () => {
+    const owner = await createRuntimeOwner();
+    for (const value of [undefined, "", "true", "yes"]) {
+      vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", value);
+      await owner.create("default-fixture");
+    }
+    expect(fake.display).toHaveBeenCalledTimes(4);
+    for (const call of fake.runtime.mock.calls) {
+      expect(call[0]).toMatchObject({ headed: true });
+    }
+  },
+);
 
 it("reads the environment at each runtime creation and lets an explicit option override it", async () => {
   const owner = await createRuntimeOwner();
+  vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", "0");
+  await owner.create("env-opt-out");
+  expect(fake.display).not.toHaveBeenCalled();
   vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", "1");
   await owner.create("env-opt-in");
   expect(fake.display).toHaveBeenCalledTimes(1);
   await (await createRuntimeOwner({ virtualDisplay: false })).create("option-false");
   expect(fake.display).toHaveBeenCalledTimes(1);
-  vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", undefined);
+  vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", "0");
   await (await createRuntimeOwner({ virtualDisplay: true })).create("option-true");
   expect(fake.display).toHaveBeenCalledTimes(2);
 });

@@ -56,9 +56,10 @@ organization names.
   Remote input supports mouse hover, wheel scrolling, continuous dragging, native touch pan/pinch,
   tap, double-tap, right-click, text, and special keys.
 - Device presets for Desktop Chrome, iPhone 15 Pro, Pixel 7, and iPad Pro 11 change Chromium's
-  viewport, device pixel ratio, touch behavior, platform, and user agent. A phone can view and
-  control the super browser, but the rendered browser remains Chromium. An iPhone preset is mobile
-  emulation, not WebKit, iOS, or real Safari.
+  viewport, device pixel ratio, and touch behavior. Desktop presets keep Chromium's native user
+  agent, platform, and Client Hints; mobile presets also emulate their platform and user agent. A
+  phone can view and control the super browser, but the rendered browser remains Chromium. An
+  iPhone preset is mobile emulation, not WebKit, iOS, or real Safari.
 
 ## Lifetime and persistence
 
@@ -161,10 +162,12 @@ launch it.
 The injected MCP server exposes `super_browser_capture`, `super_browser_tabs`,
 `super_browser_control`, `super_browser_navigate`, `super_browser_input`,
 `super_browser_viewport`, `super_browser_record`, and the page-inspection tools
-below. Shared rules that apply across tools (control, snapshot refs,
+below. Shared rules that apply across tools (scope, control, snapshot refs,
 capture-before-input, and saved files) are stated once in the server's
-instructions to agents. It does not expose arbitrary CDP commands, browser
-profile access, or filesystem access.
+instructions to agents. The scope rule tells agents these are developer tools
+for verifying software under development, not for web search, research or
+crawling, and points them to their general-purpose web tools instead. It does
+not expose arbitrary CDP commands, browser profile access, or filesystem access.
 
 The merged tools take a mode or action:
 
@@ -468,9 +471,10 @@ User-supplied `AGENT_BROWSER_*` variables are deliberately ignored.
 - With control, mouse movement forwards real hover effects and standard browser cursor changes.
   Wheel scrolling stays inside the browser canvas; held drags update before release. Leaving the
   canvas clears remote hover, while dragging beyond its edges still releases the held button.
-- Hidden Linux browsers are headless by default. Opting in to a private virtual display
-  (see Optional Linux desktop hover) supplies native desktop pointer/hover capabilities,
-  including after switching back from phone mode.
+- Hidden Linux browsers use a private virtual display by default when `/usr/bin/Xvfb` exists
+  (see Optional Linux desktop hover), supplying native desktop pointer/hover capabilities,
+  including after switching back from phone mode. Set `PASEO_SUPER_BROWSER_XVFB=0` to keep them
+  headless.
 - Native touch forwards active fingers continuously, including pan and pinch on desktop and mobile
   presets. Physical mouse buttons and double clicks retain their natural actions; touch never
   changes into a synthetic mouse gesture.
@@ -638,25 +642,30 @@ particular frame rate or remote-network latency.
 
 ## Optional Linux desktop hover
 
-Hidden browsers are headless by default. To expose desktop pointer and hover
-behavior on Linux, opt in by setting `PASEO_SUPER_BROWSER_XVFB=1` (exactly `1`;
-any other value stays headless) in the environment of the Super Browser
-supervisor process. The supervisor is a detached process that inherits the
-daemon environment when it is spawned, so changing the variable affects it only
-after that supervisor process restarts. Within a running supervisor the variable
-is read each time a workspace browser runtime is created; existing runtimes keep
-their mode. A trusted embedding can pass `virtualDisplay: true | false` to
-`createRuntimeOwner`; an explicit `false` overrides the variable.
+Hidden Linux browsers use a private virtual display by default when
+`/usr/bin/Xvfb` exists, exposing desktop pointer and hover behavior. Set
+`PASEO_SUPER_BROWSER_XVFB=0` in the environment of the Super Browser supervisor
+process to keep hidden browsers headless. Non-Linux platforms stay headless. The
+supervisor is a detached process that inherits the daemon environment when it is
+spawned, so changing the variable affects it only after that supervisor process
+restarts.
+Within a running supervisor the variable is read each time a workspace browser
+runtime is created; existing runtimes keep their mode. A trusted embedding can
+pass `virtualDisplay: true | false` to `createRuntimeOwner`; an explicit `false`
+overrides the variable.
 
-When opted in and `/usr/bin/Xvfb` exists, each hidden Linux browser uses its own
+When enabled and `/usr/bin/Xvfb` exists, each hidden Linux browser uses its own
 private, authenticated display. No visible window opens and no TCP or pathname
 listener is created. The display is stopped with its browser. Headed mode and
 non-Linux platforms are unchanged. The plugin never installs Xvfb or changes host
-display settings.
+display settings. On Linux hosts that expose a DRI render node and a Vulkan
+driver, Chromium launches with GPU rendering enabled; otherwise its default
+renderer is used. Chromium also launches without the automation-controlled
+`navigator.webdriver` flag.
 
 If the display cannot start, the browser falls back to headless and the viewer
 shows a short notice (for example "Private display unavailable: Xvfb was not
-found."). The notice never contains paths or credentials. If an opted-in display
+found."). The notice never contains paths or credentials. If a private display
 dies while running, requests fail and the viewer shows an error; use **Reconnect
 viewer** to replace the browser. Reconnect discards the old runtime and starts a
 new one, so the page reloads from its initial URL, and old viewer, control and
