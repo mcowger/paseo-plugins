@@ -80,7 +80,7 @@ type EndGestureInput = RpcInput<typeof endBrowserGestureRpc>;
 type KeepAliveGestureInput = RpcInput<typeof keepAliveBrowserGestureRpc>;
 type MutationAuthority = Pick<SendInput, "viewerToken" | "controlToken" | "expected">;
 
-const VIEWER_TTL_MS = 45_000;
+const VIEWER_TTL_MS = 30 * 60_000;
 /** Human exclusive lock: 5 minutes, extended by the holder's own actions or an explicit re-click. */
 const EXCLUSIVE_LOCK_MS = 300_000;
 /** Automatic single-agent hold: renewed by that agent's actions, lapses quickly when idle. */
