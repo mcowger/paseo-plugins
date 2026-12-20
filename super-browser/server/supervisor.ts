@@ -798,8 +798,14 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     if (operation === "status" || operation === "capture")
       return (await this.requestAgentObservation(binding, operation, data)) as unknown as JsonValue;
     if (operation === "tabs.list") {
-      const listed = await this.browserPolicy.listTabs(binding.workspaceId!);
-      return { ...listed, selectedTabId: binding.tabId };
+      try {
+        const listed = await this.browserPolicy.listTabs(binding.workspaceId!);
+        return { ...listed, selectedTabId: binding.tabId };
+      } catch (error) {
+        if (error instanceof RuntimeProtocolError && error.code === "WORKSPACE_NOT_FOUND")
+          return { tabs: [], selectedTabId: null };
+        throw error;
+      }
     }
     if (isOneOf(INSPECTION_OPERATIONS, operation)) {
       return (await this.requestAgentInspection(binding, operation, data)) as unknown as JsonValue;

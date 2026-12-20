@@ -1365,6 +1365,23 @@ describe("agent super-browser authorization", () => {
     expect(result.state.tabId).toBe("page-two");
     expect(creates).toBe(1);
   });
+
+  it("lists no tabs before a workspace runtime exists without starting one", async () => {
+    const { supervisor, bridge, owner } = createHarness();
+    const agentTicket = ticket("unstarted-workspace");
+    await issueTicket(supervisor, bridge, agentTicket);
+    await bindTicket(supervisor, bridge, agentTicket, "agent-one", "workspace-one");
+
+    await expect(agentRequest(supervisor, agentTicket, "tabs.list")).resolves.toEqual({
+      tabs: [],
+      selectedTabId: null,
+    });
+    expect(owner.states.size).toBe(0);
+    expect(owner.operations).toEqual([]);
+
+    await agentRequest(supervisor, agentTicket, "status");
+    expect(owner.states.has("workspace-one")).toBe(true);
+  });
 });
 
 describe("agent ticket persistence", () => {
