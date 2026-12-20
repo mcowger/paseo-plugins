@@ -272,6 +272,17 @@ export function mcpParts(name: string): { server: string; tool: string } | null 
   return at >= 0 && at + 2 < trimmed.length ? { server: trimmed.slice(5, at), tool: trimmed.slice(at + 2) } : null;
 }
 
+function titleCaseMcpPart(value: string): string {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
+export function mcpDisplayName(parts: { server: string; tool: string }): string {
+  return `${titleCaseMcpPart(parts.server)} ${titleCaseMcpPart(parts.tool)}`;
+}
+
 type PendingLike = { kind?: unknown; metadata?: Record<string, unknown> } | null | undefined;
 /**
  * Where a permission request names the timeline row it belongs to: Claude `metadata.toolUseId`, ACP `metadata.toolCallId`,

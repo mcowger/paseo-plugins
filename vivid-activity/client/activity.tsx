@@ -31,7 +31,7 @@ import { timingText, useLiveNow, useOnScreen, useRowTiming } from "./timing";
 import { useFollowBottom, useFollowOutput } from "./settings-hooks";
 import { useFx } from "./fx";
 import { retryPiNotices } from "./transform";
-import { failureText, lookFor, mcpParts, resolveVividPalette, VividHeader, zh, type LookKey, type RowStatus } from "./vivid";
+import { failureText, lookFor, mcpDisplayName, mcpParts, resolveVividPalette, VividHeader, zh, type LookKey, type RowStatus } from "./vivid";
 import { cmonoViewEscape, cuiTextEscape, pmonoViewEscape } from "./web";
 import { useProviderSubagents } from "./provider-subagents";
 import { ProviderSubagentProgress } from "./provider-subagent-progress";
@@ -596,8 +596,8 @@ export function ColorfulToolCall({
   const pi = item.data.pi;
   const look = pi ? pi.look : lookFor(item.data.name, detail, item.data.presentation);
   const mcp = look === "mcp" ? mcpParts(item.data.name) : null;
-  const vividTitle = mcp ? t("ui.mcp") : zh(item.data.presentation.label);
-  const vividSummary = mcp ? [t("ui.mcpSummary", { server: mcp.server, tool: mcp.tool }), headerSummary].filter(Boolean).join("  ") : headerSummary;
+  const vividTitle = mcp ? `${t("ui.mcp")}: ${mcpDisplayName(mcp)}` : zh(item.data.presentation.label);
+  const vividSummary = headerSummary;
   // 0.6.0: a notice says how it ended in its own words; a reminder or an event (info) carries no state mark.
   const notice = item.data.notice;
   const noticeRaw = notice && detail?.type === "plain_text" ? detail.text : undefined;

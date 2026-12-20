@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentTimelineItem, ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { transformToolCall } from "./transform";
 import { takeoverParts } from "./takeover";
-import { lookFor, mcpParts, pendingCallIds, zh } from "../shared/vivid-model";
+import { lookFor, mcpDisplayName, mcpParts, pendingCallIds, zh } from "../shared/vivid-model";
 import { normalizeToolCallDetail, paseoToolResult, unwrapProviderOutput } from "../shared/presentation";
 import { wireRowFromEntry } from "../shared/fold-index";
 
@@ -50,6 +50,8 @@ describe("Claude Code rows from the 0.11.1 Claude provider", () => {
     const github = byName("claude-all", "mcp__github__search_code");
     expect(data(github).presentation.label).toBe("GitHub Code Search");
     expect(mcpParts("mcp__bots__propose_skill")).toEqual({ server: "bots", tool: "propose_skill" });
+    expect(mcpDisplayName(mcpParts("mcp__donsetch__web_fetch")!)).toBe("Donsetch Web Fetch");
+    expect(mcpDisplayName(mcpParts("mcp__github__searchCode")!)).toBe("Github Search Code");
     const bots = byName("claude-bots", "mcp__bots__propose_skill");
     // Finished with a proposal id, the call is Bots' card: left alone here, a segment boundary in the fold index.
     expect(transform(bots)).toBeUndefined();

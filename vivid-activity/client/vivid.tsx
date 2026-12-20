@@ -5,7 +5,7 @@ import { useMemo, type ReactNode } from "react";
 import { StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import { hue, isDarkTheme, withAlpha, type Hue } from "./kit";
 import { looks, rowLabel, rowMotion, statusLooks, VIVID_CATEGORY_HUES, washAlpha, type LookKey, type RowStatus } from "../shared/vivid-model";
-export { failureText, lookFor, mcpParts, zh, type LookKey, type RowStatus } from "../shared/vivid-model";
+export { failureText, lookFor, mcpDisplayName, mcpParts, zh, type LookKey, type RowStatus } from "../shared/vivid-model";
 import { Breathe, Flash, Ping, Pop, Spin, Sweep, useChangeCount } from "./motion";
 import type { ActivityPalette } from "../shared/presentation";
 import { badgeInk, type Badge } from "../shared/brand";
