@@ -236,7 +236,7 @@ Agents can read and act on the page without screenshots:
   agent reads or copies it with its own tools. `name` sets the file name on stop. One recording
   runs at a time, and the file is deleted when the browser session ends, like saved bodies.
   `kind: "trace"` does the same for a Chrome DevTools performance trace (a `.json` file for
-  DevTools or Perfetto). Settings, under Shared Browser, has **Allow HAR and trace recording**
+  DevTools or Perfetto). Settings, under Super Browser, has **Allow HAR and trace recording**
   (off by default); until it is on, `super_browser_record` does not exist on agents' tools.
   Changes apply to adapters started afterwards.
 - `super_browser_click_ref` and `super_browser_fill_ref` act on a snapshot ref. The ref is
