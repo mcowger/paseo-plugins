@@ -25,6 +25,8 @@ import { AgentSupervisorClient } from "./supervisor-client";
 const TICKET_ENV = "PASEO_SUPER_BROWSER_TICKET";
 
 const INSTRUCTIONS = [
+  "Scope: super_browser_* are DEVELOPER TOOLS for verifying software under development. They drive a real, shared, stateful browser that the user watches live, to exercise and debug an app you are building or changing: load it (usually localhost, a dev server, a preview deploy or staging), interact with its UI, and inspect console, network, storage and performance to confirm behavior.",
+  "Not for general web access: never use them to search the web, look things up, read documentation, fetch or crawl pages, or research a topic. Use your general-purpose web search and fetch tools for that; they are faster, cheaper and do not take over the user's browser. If a task does not involve testing or debugging software under development, do not use super_browser_*.",
   "Browser control: page actions use shared control (no acquisition); your first action briefly holds the tab against other agents. If the user holds the exclusive lock, actions fail; read-only tools need no control. super_browser_control action=acquire checks usability; action=release frees your hold.",
   "Refs: eN handles come from the latest super_browser_snapshot; invalid after navigation, so re-snapshot.",
   "Input: call super_browser_capture (mode=image) first; set input.frame {width,height} to its frame size (state.viewport × captureScale). Stale frames are rejected.",
@@ -302,7 +304,7 @@ async function main(): Promise<void> {
     "super_browser_capture",
     {
       description:
-        "Current page: image returns state plus frame; state returns only state (reattaches a lapsed session); file saves a PNG and returns path, size and dimensions. quality applies to image; fullPage (max 16,384 px per side) or ref scope file; name names it.",
+        "Dev tool for verifying an app under development, not for reading arbitrary websites (use your web fetch tools). Current page: image returns state plus frame; state returns only state (reattaches a lapsed session); file saves a PNG and returns path, size and dimensions. quality applies to image; fullPage (max 16,384 px per side) or ref scope file; name names it.",
       inputSchema: captureToolSchema,
       annotations: { readOnlyHint: true, idempotentHint: false },
     },
@@ -419,7 +421,8 @@ async function main(): Promise<void> {
   server.registerTool(
     "super_browser_navigate",
     {
-      description: "Navigate the current tab; goto requires url.",
+      description:
+        "Navigate the shared dev browser tab to the app under test (localhost, dev server, preview or staging); goto requires url. Not for web search, research or reading docs: use your web search and fetch tools instead.",
       inputSchema: navigateToolSchema,
       annotations: {
         readOnlyHint: false,
@@ -496,7 +499,7 @@ async function main(): Promise<void> {
     "super_browser_snapshot",
     {
       description:
-        "Read the page accessibility tree (roles, names, values, states) as text; interactive elements carry refs. ref scopes to a subtree, interactiveOnly lists only actionable elements, maxChars bounds output. Cross-origin iframes are excluded.",
+        "Dev tool for verifying the UI of an app under development, not for extracting content from websites (use your web fetch tools). Read the page accessibility tree (roles, names, values, states) as text; interactive elements carry refs. ref scopes to a subtree, interactiveOnly lists only actionable elements, maxChars bounds output. Cross-origin iframes are excluded.",
       inputSchema: snapshotToolSchema,
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
