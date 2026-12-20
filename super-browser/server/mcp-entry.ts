@@ -4,27 +4,17 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
-  clickRefInputSchema,
-  dialogInputSchema,
   EVALUATE_ENV,
-  evaluateInputSchema,
-  fillRefInputSchema,
   HAR_RECORDING_ENV,
-  harStartInputSchema,
   harStopInputSchema,
-  hoverRefInputSchema,
+  LOG_KINDS,
   logsInputSchema,
   NETWORK_BODIES_ENV,
   NETWORK_BODY_INLINE_BYTES_ENV,
-  performanceInputSchema,
-  pressKeyInputSchema,
+  PRESS_KEYS,
   STORAGE_ACCESS_ENV,
+  STORAGE_AREAS,
   screenshotInputSchema,
-  scrollInputSchema,
-  selectRefInputSchema,
-  snapshotInputSchema,
-  storageInputSchema,
-  waitForInputSchema,
 } from "../shared/agent-inspect";
 import { browserTabIdSchema } from "../shared/browser";
 import { MAX_AGENT_VIEWPORT as MAX_VIEWPORT, MIN_VIEWPORT } from "../shared/viewport-limits";
@@ -34,54 +24,192 @@ import { AgentSupervisorClient } from "./supervisor-client";
 
 const TICKET_ENV = "PASEO_SUPER_BROWSER_TICKET";
 
-const pointSchema = z.object({
+const INSTRUCTIONS = [
+  "Browser control: page actions use shared control (no acquisition); your first action briefly holds the tab against other agents. If the user holds the exclusive lock, actions fail; read-only tools need no control. super_browser_control action=acquire checks usability; action=release frees your hold.",
+  "Refs: eN handles come from the latest super_browser_snapshot; invalid after navigation, so re-snapshot.",
+  "Input: call super_browser_capture (mode=image) first; set input.frame {width,height} to its frame size (state.viewport × captureScale). Stale frames are rejected.",
+  "Saved files: absolute path, deleted when the browser session ends; copy to keep. name has no extension; use letters, digits, '.', '_' or '-'.",
+].join("\n");
+
+const buttonSchema = z.enum(["left", "right", "middle"]);
+const captureQualitySchema = z.enum(["low", "medium", "high"]);
+const captureModeSchema = z.enum(["image", "state", "file"]);
+
+const captureToolSchema = z.object({
+  mode: captureModeSchema.optional(),
+  quality: captureQualitySchema.optional(),
+  fullPage: z.boolean().optional(),
+  ref: z.string().optional(),
+  name: z.string().optional(),
+});
+
+const tabsToolSchema = z.object({
+  action: z.enum(["list", "open", "select", "close"]),
+  tabId: z.string().optional(),
+});
+
+const controlToolSchema = z.object({
+  action: z.enum(["acquire", "release"]),
+});
+
+const recordToolSchema = z.object({
+  kind: z.enum(["har", "trace"]),
+  action: z.enum(["start", "stop"]),
+  name: z.string().optional(),
+});
+
+const navigateToolSchema = z.object({
+  action: z.enum(["goto", "back", "forward", "reload"]),
+  url: z.string().optional(),
+});
+
+const gotoUrlSchema = z.string().trim().min(1).max(8_192);
+
+const advertisedPointSchema = z.object({ x: z.number(), y: z.number() });
+
+const inputEventToolSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("click"),
+    point: advertisedPointSchema,
+    button: buttonSchema.optional(),
+    clickCount: z.union([z.literal(1), z.literal(2)]).optional(),
+  }),
+  z.object({ kind: z.literal("move"), point: advertisedPointSchema }),
+  z.object({
+    kind: z.literal("drag"),
+    start: advertisedPointSchema,
+    end: advertisedPointSchema,
+    button: buttonSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("scroll"),
+    point: advertisedPointSchema,
+    deltaX: z.number(),
+    deltaY: z.number(),
+  }),
+  z.object({ kind: z.literal("type"), text: z.string() }),
+  z.object({ kind: z.literal("key"), key: z.enum(PRESS_KEYS) }),
+]);
+
+const inputToolSchema = z.object({
+  frame: z.object({ width: z.number(), height: z.number() }),
+  event: inputEventToolSchema,
+});
+
+const strictPointSchema = z.object({
   x: z.number().finite().nonnegative(),
   y: z.number().finite().nonnegative(),
+});
+
+const strictFrameSchema = z.object({
   width: z.number().finite().positive().max(16_384),
   height: z.number().finite().positive().max(16_384),
 });
 
-const inputEventSchema = z.discriminatedUnion("kind", [
+const strictInputEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("click"),
-    point: pointSchema,
-    button: z.enum(["left", "right", "middle"]).default("left"),
+    point: strictPointSchema,
+    button: buttonSchema.default("left"),
     clickCount: z.union([z.literal(1), z.literal(2)]).default(1),
   }),
-  z.object({ kind: z.literal("move"), point: pointSchema }),
+  z.object({ kind: z.literal("move"), point: strictPointSchema }),
   z.object({
     kind: z.literal("drag"),
-    start: pointSchema,
-    end: pointSchema,
-    button: z.enum(["left", "right", "middle"]).default("left"),
+    start: strictPointSchema,
+    end: strictPointSchema,
+    button: buttonSchema.default("left"),
   }),
   z.object({
     kind: z.literal("scroll"),
-    point: pointSchema,
+    point: strictPointSchema,
     deltaX: z.number().finite().min(-4_000).max(4_000),
     deltaY: z.number().finite().min(-4_000).max(4_000),
   }),
   z.object({ kind: z.literal("type"), text: z.string().min(1).max(4_000) }),
-  z.object({
-    kind: z.literal("key"),
-    key: z.enum([
-      "Enter",
-      "Tab",
-      "Backspace",
-      "Delete",
-      "Escape",
-      "ArrowUp",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowRight",
-      "Home",
-      "End",
-      "PageUp",
-      "PageDown",
-      "Space",
-    ]),
-  }),
+  z.object({ kind: z.literal("key"), key: z.enum(PRESS_KEYS) }),
 ]);
+
+const strictInputToolSchema = z.object({
+  frame: strictFrameSchema,
+  event: strictInputEventSchema,
+});
+
+const viewportToolSchema = z.object({
+  width: z.number(),
+  height: z.number(),
+});
+
+const strictViewportToolSchema = z.object({
+  width: z.number().int().min(MIN_VIEWPORT.width).max(MAX_VIEWPORT.width),
+  height: z.number().int().min(MIN_VIEWPORT.height).max(MAX_VIEWPORT.height),
+});
+
+const snapshotToolSchema = z.object({
+  ref: z.string().optional(),
+  interactiveOnly: z.boolean().optional(),
+  maxChars: z.number().optional(),
+});
+
+const logsBaseFields = {
+  kind: z.enum(LOG_KINDS).optional(),
+  sinceId: z.number().optional(),
+  limit: z.number().optional(),
+  urlContains: z.string().optional(),
+  requestId: z.string().optional(),
+};
+
+const clickRefToolSchema = z.object({
+  ref: z.string(),
+  button: buttonSchema.optional(),
+  clickCount: z.union([z.literal(1), z.literal(2)]).optional(),
+});
+
+const fillRefToolSchema = z.object({
+  ref: z.string(),
+  text: z.string(),
+  submit: z.boolean().optional(),
+});
+
+const hoverRefToolSchema = z.object({ ref: z.string() });
+
+const selectRefToolSchema = z.object({
+  ref: z.string(),
+  values: z.array(z.string()),
+});
+
+const pressKeyToolSchema = z.object({ key: z.enum(PRESS_KEYS) });
+
+const scrollToolSchema = z.object({
+  ref: z.string().optional(),
+  deltaX: z.number().optional(),
+  deltaY: z.number().optional(),
+});
+
+const waitForToolSchema = z.object({
+  text: z.string().optional(),
+  textGone: z.string().optional(),
+  urlContains: z.string().optional(),
+  networkIdle: z.boolean().optional(),
+  timeoutMs: z.number().optional(),
+});
+
+const dialogToolSchema = z.object({
+  action: z.enum(["status", "accept", "dismiss"]),
+  promptText: z.string().optional(),
+});
+
+const performanceToolSchema = z.object({});
+
+const storageToolSchema = z.object({
+  area: z.enum(STORAGE_AREAS).optional(),
+});
+
+const evaluateToolSchema = z.object({
+  expression: z.string(),
+  awaitPromise: z.boolean().optional(),
+  timeoutMs: z.number().optional(),
+});
 
 function paseoHome(): string {
   return process.env.PASEO_HOME ?? join(homedir(), ".paseo");
@@ -99,6 +227,57 @@ function textResult(value: JsonValue) {
   };
 }
 
+function errorResult(message: string) {
+  return {
+    isError: true as const,
+    content: [{ type: "text" as const, text: message }],
+  };
+}
+
+function parseError(issues: readonly { message: string }[]): string {
+  return issues[0]?.message ?? "Invalid input";
+}
+
+type StrictInputEvent = z.output<typeof strictInputEventSchema>;
+type StrictFrame = z.output<typeof strictFrameSchema>;
+
+function withFrame(point: { x: number; y: number }, frame: StrictFrame) {
+  return { x: point.x, y: point.y, width: frame.width, height: frame.height };
+}
+
+function expandInputEvent(event: StrictInputEvent, frame: StrictFrame): JsonValue {
+  switch (event.kind) {
+    case "click":
+      return {
+        kind: "click",
+        point: withFrame(event.point, frame),
+        button: event.button,
+        clickCount: event.clickCount,
+      };
+    case "move":
+      return { kind: "move", point: withFrame(event.point, frame) };
+    case "drag":
+      return {
+        kind: "drag",
+        start: withFrame(event.start, frame),
+        end: withFrame(event.end, frame),
+        button: event.button,
+      };
+    case "scroll":
+      return {
+        kind: "scroll",
+        point: withFrame(event.point, frame),
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+      };
+    case "type":
+      return { kind: "type", text: event.text };
+    case "key":
+      return { kind: "key", key: event.key };
+  }
+  throw new Error("Unknown input event");
+}
+
 async function main(): Promise<void> {
   const ticket = process.env[TICKET_ENV];
   if (!ticket) throw new Error(`${TICKET_ENV} is required`);
@@ -108,33 +287,42 @@ async function main(): Promise<void> {
   });
   await client.open();
 
-  const server = new McpServer({
-    name: "super-browser",
-    version: "0.2.2",
-  });
-
-  server.registerTool(
-    "super_browser_status",
+  const server = new McpServer(
     {
-      description: "Read the current super browser state for this agent's workspace.",
-      inputSchema: z.object({}),
-      annotations: { readOnlyHint: true, idempotentHint: true },
+      name: "super-browser",
+      version: "0.2.2",
     },
-    async () => textResult(await client.request("status", {})),
+    { instructions: INSTRUCTIONS },
   );
+
+  const requestWith = async (operation: AgentBrowserOperation, input: object) =>
+    asObject(await client.request(operation, input as unknown as JsonValue));
 
   server.registerTool(
     "super_browser_capture",
     {
       description:
-        "Capture the current super browser frame and state. Capture before sending input.",
-      inputSchema: z.object({
-        quality: z.enum(["low", "medium", "high"]).default("medium"),
-      }),
-      annotations: { readOnlyHint: true, idempotentHint: true },
+        "Current page: image returns state plus frame; state returns only state (reattaches a lapsed session); file saves a PNG and returns path, size and dimensions. quality applies to image; fullPage (max 16,384 px per side) or ref scope file; name names it.",
+      inputSchema: captureToolSchema,
+      annotations: { readOnlyHint: true, idempotentHint: false },
     },
-    async ({ quality }) => {
-      const result = await client.request("capture", { quality });
+    async (input) => {
+      const parsed = captureToolSchema.safeParse(input);
+      if (!parsed.success) return errorResult(parseError(parsed.error.issues));
+      const { mode = "image", quality, fullPage, ref, name } = parsed.data;
+      if (mode === "state") return textResult(await client.request("status", {}));
+      if (mode === "file") {
+        const fileInput = screenshotInputSchema.safeParse({
+          ...(fullPage !== undefined ? { fullPage } : {}),
+          ...(ref !== undefined ? { ref } : {}),
+          ...(name !== undefined ? { name } : {}),
+        });
+        if (!fileInput.success) return errorResult(parseError(fileInput.error.issues));
+        return textResult((await requestWith("screenshot", fileInput.data)).result ?? null);
+      }
+      const parsedQuality = captureQualitySchema.safeParse(quality ?? "medium");
+      if (!parsedQuality.success) return errorResult(parseError(parsedQuality.error.issues));
+      const result = await client.request("capture", { quality: parsedQuality.data });
       const data = asObject(result);
       const frame = data.frame;
       const content: Array<
@@ -156,88 +344,35 @@ async function main(): Promise<void> {
   server.registerTool(
     "super_browser_tabs",
     {
-      description: "List tabs in this agent's workspace and identify this agent's selected tab.",
-      inputSchema: z.object({}),
-      annotations: { readOnlyHint: true, idempotentHint: true },
+      description:
+        "List this agent's workspace tabs, open a new tab, select tabId, or close the selected tab for every viewer.",
+      inputSchema: tabsToolSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
-    async () => textResult(await client.request("tabs.list", {})),
+    async (input) => {
+      const parsed = tabsToolSchema.safeParse(input);
+      if (!parsed.success) return errorResult(parseError(parsed.error.issues));
+      const { action, tabId } = parsed.data;
+      if (action === "list") return textResult(await client.request("tabs.list", {}));
+      if (action === "open") return textResult(await client.request("tabs.create", {}));
+      if (action === "close") return textResult(await client.request("tabs.close", {}));
+      const parsedTabId = browserTabIdSchema.safeParse(tabId);
+      if (!parsedTabId.success)
+        return errorResult(
+          tabId === undefined
+            ? "tabId is required for select"
+            : parseError(parsedTabId.error.issues),
+        );
+      return textResult(await client.request("tabs.select", { tabId: parsedTabId.data }));
+    },
   );
 
   server.registerTool(
-    "super_browser_tab_open",
-    {
-      description: "Open and select a new tab in the super browser profile for this agent only.",
-      inputSchema: z.object({}),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    },
-    async () => textResult(await client.request("tabs.create", {})),
-  );
-
-  server.registerTool(
-    "super_browser_tab_select",
+    "super_browser_control",
     {
       description:
-        "Select an existing tab for this agent only. Capture its current frame before sending input.",
-      inputSchema: z.object({ tabId: browserTabIdSchema }),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    },
-    async ({ tabId }) => textResult(await client.request("tabs.select", { tabId })),
-  );
-
-  server.registerTool(
-    "super_browser_tab_close",
-    {
-      description:
-        "Close this agent's selected and controlled tab for every viewer. Other tabs remain open.",
-      inputSchema: z.object({}),
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
-    },
-    async () => textResult(await client.request("tabs.close", {})),
-  );
-
-  server.registerTool(
-    "super_browser_acquire_control",
-    {
-      description:
-        "Check this tab is usable: shared control needs no acquisition, but this fails if the user holds the exclusive lock. Your first action holds the tab against other agents briefly.",
-      inputSchema: z.object({}),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-      },
-    },
-    async () => textResult(await client.request("acquire-control", {})),
-  );
-
-  server.registerTool(
-    "super_browser_release_control",
-    {
-      description: "Release this agent's brief hold on the tab so another agent can act.",
-      inputSchema: z.object({}),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-      },
-    },
-    async () => textResult(await client.request("release-control", {})),
-  );
-  server.registerTool(
-    "super_browser_navigate",
-    {
-      description: "Navigate the super browser using the agent's current observed state.",
-      inputSchema: z.object({
-        action: z.discriminatedUnion("kind", [
-          z.object({
-            kind: z.literal("goto"),
-            url: z.string().trim().min(1).max(8_192),
-          }),
-          z.object({ kind: z.literal("back") }),
-          z.object({ kind: z.literal("forward") }),
-          z.object({ kind: z.literal("reload") }),
-        ]),
-      }),
+        "Check the tab is usable (acquire) or release this agent's brief hold on it (release).",
+      inputSchema: controlToolSchema,
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -246,59 +381,123 @@ async function main(): Promise<void> {
     },
     async ({ action }) =>
       textResult(
-        await client.request("navigate", {
-          action: action as unknown as JsonValue,
-        }),
+        await client.request(action === "acquire" ? "acquire-control" : "release-control", {}),
       ),
+  );
+
+  const bodiesAllowed = process.env[NETWORK_BODIES_ENV] === "1";
+
+  if (process.env[HAR_RECORDING_ENV] === "1") {
+    server.registerTool(
+      "super_browser_record",
+      {
+        description:
+          "Record all tabs: HAR captures network traffic (sensitive headers/cookies; response bodies when enabled); trace captures a Chrome DevTools performance trace. One of each runs at a time; stop saves the file; name names it.",
+        inputSchema: recordToolSchema,
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      },
+      async (input) => {
+        const parsed = recordToolSchema.safeParse(input);
+        if (!parsed.success) return errorResult(parseError(parsed.error.issues));
+        const { kind, action, name } = parsed.data;
+        if (action === "start") {
+          if (kind === "har")
+            return textResult(
+              (await requestWith("har-start", { content: bodiesAllowed ? "text" : "none" }))
+                .result ?? null,
+            );
+          return textResult((await requestWith("trace-start", {})).result ?? null);
+        }
+        const stopInput = harStopInputSchema.safeParse(name === undefined ? {} : { name });
+        if (!stopInput.success) return errorResult(parseError(stopInput.error.issues));
+        const operation = kind === "har" ? "har-stop" : "trace-stop";
+        return textResult((await requestWith(operation, stopInput.data)).result ?? null);
+      },
+    );
+  }
+
+  server.registerTool(
+    "super_browser_navigate",
+    {
+      description: "Navigate the current tab; goto requires url.",
+      inputSchema: navigateToolSchema,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+    },
+    async (input) => {
+      const parsed = navigateToolSchema.safeParse(input);
+      if (!parsed.success) return errorResult(parseError(parsed.error.issues));
+      const { action, url } = parsed.data;
+      if (action === "goto") {
+        const parsedUrl = gotoUrlSchema.safeParse(url);
+        if (!parsedUrl.success) return errorResult(parseError(parsedUrl.error.issues));
+        return textResult(
+          await client.request("navigate", {
+            action: { kind: "goto", url: parsedUrl.data },
+          }),
+        );
+      }
+      return textResult(
+        await client.request("navigate", {
+          action: { kind: action },
+        }),
+      );
+    },
   );
 
   server.registerTool(
     "super_browser_input",
     {
-      description:
-        "Send one input event using the exact frame returned by the latest capture. Stale frames are rejected.",
-      inputSchema: z.object({ event: inputEventSchema }),
+      description: "Send one input event to the page.",
+      inputSchema: inputToolSchema,
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
       },
     },
-    async ({ event }) =>
-      textResult(await client.request("input", { event: event as unknown as JsonValue })),
+    async (input) => {
+      const parsed = strictInputToolSchema.safeParse(input);
+      if (!parsed.success) return errorResult(parseError(parsed.error.issues));
+      return textResult(
+        await client.request("input", {
+          event: expandInputEvent(parsed.data.event, parsed.data.frame),
+        }),
+      );
+    },
   );
 
   server.registerTool(
     "super_browser_viewport",
     {
-      description: "Resize the super browser viewport using the agent's current observed state.",
-      inputSchema: z.object({
-        width: z.number().int().min(MIN_VIEWPORT.width).max(MAX_VIEWPORT.width),
-        height: z.number().int().min(MIN_VIEWPORT.height).max(MAX_VIEWPORT.height),
-      }),
+      description: "Resize the browser viewport.",
+      inputSchema: viewportToolSchema,
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
       },
     },
-    async (viewport) =>
-      textResult(
+    async (input) => {
+      const parsed = strictViewportToolSchema.safeParse(input);
+      if (!parsed.success) return errorResult(parseError(parsed.error.issues));
+      return textResult(
         await client.request("viewport", {
-          viewport: viewport as unknown as JsonValue,
+          viewport: parsed.data,
         }),
-      ),
+      );
+    },
   );
-
-  const requestWith = async (operation: AgentBrowserOperation, input: object) =>
-    asObject(await client.request(operation, input as unknown as JsonValue));
 
   server.registerTool(
     "super_browser_snapshot",
     {
       description:
-        "Read the page as an accessibility tree (roles, names, values, states) without a screenshot. Interactive elements carry [ref=eN] handles for click_ref and fill_ref. Refs stay valid until the document navigates. Pass ref to scope to a subtree, interactiveOnly for a compact action list. Cross-origin iframes are not included.",
-      inputSchema: snapshotInputSchema,
+        "Read the page accessibility tree (roles, names, values, states) as text; interactive elements carry refs. ref scopes to a subtree, interactiveOnly lists only actionable elements, maxChars bounds output. Cross-origin iframes are excluded.",
+      inputSchema: snapshotToolSchema,
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
     async (input) => {
@@ -313,23 +512,23 @@ async function main(): Promise<void> {
     },
   );
 
-  const bodiesAllowed = process.env[NETWORK_BODIES_ENV] === "1";
   const bodyInlineBytes = logsInputSchema.shape.bodyInlineBytes.parse(
     process.env[NETWORK_BODY_INLINE_BYTES_ENV] === undefined
       ? undefined
       : Number(process.env[NETWORK_BODY_INLINE_BYTES_ENV]),
   );
+  const logsToolSchema = bodiesAllowed
+    ? z.object({ ...logsBaseFields, includeBodies: z.boolean().optional() })
+    : z.object(logsBaseFields);
   const logsDescription =
-    "Read buffered page activity: console messages, uncaught exceptions, browser log entries and network requests (method, url, status, timing). kind=errors returns only failures. Use sinceId with the returned latestId to read only new entries, and requestId (from a network entry) to read one request. Network entries show their state at read time.";
+    "Read buffered page activity: console messages, exceptions, browser logs and network requests. kind=errors filters failures; sinceId with returned latestId reads new entries; requestId reads one request.";
   server.registerTool(
     "super_browser_logs",
     {
       description: bodiesAllowed
-        ? `${logsDescription} includeBodies=true adds the request and response bodies of finished network entries. A body of at most ${bodyInlineBytes} bytes is returned as requestBody/responseBody text. A larger body, and any binary body, is saved to a file instead: the entry then has requestBodyFile/responseBodyFile (an absolute path) and the body size in requestBodyBytes/responseBodyBytes, and you read the file with your file tools. The files are deleted when the browser session ends. Bodies can hold credentials and personal data, so narrow with requestId or urlContains first.`
+        ? `${logsDescription} includeBodies adds finished request/response bodies: up to ${bodyInlineBytes} bytes inline, larger or binary saved to requestBodyFile/responseBodyFile with sizes. Sensitive: narrow with requestId or urlContains first.`
         : `${logsDescription} No headers or bodies.`,
-      inputSchema: bodiesAllowed
-        ? logsInputSchema.omit({ bodyInlineBytes: true })
-        : logsInputSchema.omit({ includeBodies: true, bodyInlineBytes: true }),
+      inputSchema: logsToolSchema,
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
     async (input) =>
@@ -339,63 +538,11 @@ async function main(): Promise<void> {
       ),
   );
 
-  if (process.env[HAR_RECORDING_ENV] === "1") {
-    server.registerTool(
-      "super_browser_har_start",
-      {
-        description: `Start recording the super browser's network traffic, across all tabs, as a HAR file. Use it when the user is about to walk through a flow themselves, then call super_browser_har_stop when they are done. ${
-          bodiesAllowed ? "Text response bodies are embedded." : "Response bodies are not embedded."
-        } The HAR holds request and response headers, including cookies and tokens, so treat the file as sensitive. Only one recording runs at a time.`,
-        inputSchema: harStartInputSchema.omit({ content: true }),
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-      },
-      async () =>
-        textResult(
-          (await requestWith("har-start", { content: bodiesAllowed ? "text" : "none" })).result ??
-            null,
-        ),
-    );
-
-    server.registerTool(
-      "super_browser_har_stop",
-      {
-        description:
-          "Stop the HAR recording and save it to a file. Returns the file's absolute path and how many requests it holds; read or copy the file with your file tools. The file is deleted when the browser session ends, so copy it if it should outlive the session. name sets the file name (letters, digits, '.', '_' and '-', without the .har extension).",
-        inputSchema: harStopInputSchema,
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-      },
-      async (input) => textResult((await requestWith("har-stop", input)).result ?? null),
-    );
-
-    server.registerTool(
-      "super_browser_trace_start",
-      {
-        description:
-          "Start recording a Chrome DevTools performance trace of the super browser, across all tabs. Call super_browser_trace_stop when the flow is done. A trace lists the URLs and activity of every tab. Only one trace runs at a time.",
-        inputSchema: z.object({}),
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-      },
-      async () => textResult((await requestWith("trace-start", {})).result ?? null),
-    );
-
-    server.registerTool(
-      "super_browser_trace_stop",
-      {
-        description:
-          "Stop the trace and save it to a file you can open in Chrome DevTools or Perfetto. Returns the file's absolute path and size; read or copy the file with your file tools. The file is deleted when the browser session ends, so copy it if it should outlive the session. name sets the file name (letters, digits, '.', '_' and '-', without the .json extension).",
-        inputSchema: harStopInputSchema,
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-      },
-      async (input) => textResult((await requestWith("trace-stop", input)).result ?? null),
-    );
-  }
-
   server.registerTool(
     "super_browser_click_ref",
     {
-      description:
-        "Click the element with a ref from the latest snapshot. Requires browser control. Fails if the ref is stale or the page navigated; take a new snapshot then.",
-      inputSchema: clickRefInputSchema,
+      description: "Click the element with a snapshot ref.",
+      inputSchema: clickRefToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult(await requestWith("click-ref", input)),
@@ -405,8 +552,8 @@ async function main(): Promise<void> {
     "super_browser_fill_ref",
     {
       description:
-        "Replace the contents of the text field with a ref from the latest snapshot. Set submit to press Enter afterwards. Requires browser control.",
-      inputSchema: fillRefInputSchema,
+        "Replace the contents of the text field with a snapshot ref; submit presses Enter afterwards.",
+      inputSchema: fillRefToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult(await requestWith("fill-ref", input)),
@@ -416,8 +563,8 @@ async function main(): Promise<void> {
     "super_browser_hover_ref",
     {
       description:
-        "Move the mouse over the element with a ref from the latest snapshot, to open menus or tooltips. Requires browser control. Fails if the ref is stale or the page navigated; take a new snapshot then.",
-      inputSchema: hoverRefInputSchema,
+        "Move the mouse over the element with a snapshot ref, to open menus or tooltips.",
+      inputSchema: hoverRefToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult(await requestWith("hover-ref", input)),
@@ -427,8 +574,8 @@ async function main(): Promise<void> {
     "super_browser_select_ref",
     {
       description:
-        "Choose option(s) of the <select> element with a ref from the latest snapshot. Each value matches an option's value or its visible label; give more than one only for a multi-select. Fires the page's input and change events. Requires browser control.",
-      inputSchema: selectRefInputSchema,
+        "Choose options of a <select> snapshot ref by value or visible label; multiple values only for a multi-select. Fires input and change events.",
+      inputSchema: selectRefToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult(await requestWith("select-ref", input)),
@@ -438,8 +585,8 @@ async function main(): Promise<void> {
     "super_browser_press_key",
     {
       description:
-        "Press and release a key (Enter, Tab, Escape, arrows, Backspace, Delete, Home, End, PageUp, PageDown or Space) on the element that has focus. Click or fill an element first to focus it. Requires browser control.",
-      inputSchema: pressKeyInputSchema,
+        "Press and release one key on the focused element; click or fill it first to focus.",
+      inputSchema: pressKeyToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult(await requestWith("press-key", input)),
@@ -449,8 +596,8 @@ async function main(): Promise<void> {
     "super_browser_scroll",
     {
       description:
-        "Scroll the wheel by deltaX and deltaY CSS pixels (positive deltaY scrolls down), over the element with a ref from the latest snapshot, or over the middle of the viewport when ref is omitted. Requires browser control.",
-      inputSchema: scrollInputSchema,
+        "Scroll the wheel by deltaX/deltaY CSS pixels (positive deltaY scrolls down) over a snapshot ref or the viewport center without ref.",
+      inputSchema: scrollToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult(await requestWith("scroll", input)),
@@ -460,8 +607,8 @@ async function main(): Promise<void> {
     "super_browser_wait_for",
     {
       description:
-        "Wait until every given condition holds: text appears on the page (text), text is gone (textGone), the URL contains a string (urlContains), or the network is idle (networkIdle: no request in flight for 500 ms; a long-lived connection keeps it from ever being idle). Returns early with the dialog if a JavaScript dialog opens, since a dialog blocks the page. Gives up after timeoutMs (default 10,000, at most 60,000) and reports what was still unmet. Needs no browser control.",
-      inputSchema: waitForInputSchema,
+        "Wait until every condition holds: text appears, textGone disappears, urlContains matches, or networkIdle (no request in flight 500 ms). Returns early with any dialog. Times out after timeoutMs (default 10,000) and reports what is unmet.",
+      inputSchema: waitForToolSchema,
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
     async (input) => {
@@ -474,30 +621,19 @@ async function main(): Promise<void> {
     "super_browser_dialog",
     {
       description:
-        "Check for, accept or dismiss a JavaScript dialog (alert, confirm, prompt or beforeunload). A dialog blocks the page until it is answered, and other tools may stall or fail while one is open. action=status reports the open dialog (type, message, default prompt text) or null; accept and dismiss need browser control, and promptText answers a prompt.",
-      inputSchema: dialogInputSchema,
+        "Check (status), accept or dismiss a JavaScript dialog (alert, confirm, prompt, beforeunload); a dialog blocks the page until answered. promptText answers a prompt.",
+      inputSchema: dialogToolSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (input) => textResult((await requestWith("dialog", input)).result ?? null),
   );
 
   server.registerTool(
-    "super_browser_screenshot",
-    {
-      description:
-        "Save a PNG screenshot to a file and return its absolute path, size and dimensions: the visible viewport by default, the whole page with fullPage (capped at 16,384 pixels per side), or one element with ref. Read or copy the file with your file tools; it is deleted when the browser session ends. name sets the file name (letters, digits, '.', '_' and '-', without the .png extension). Use super_browser_capture to look at the page without saving it.",
-      inputSchema: screenshotInputSchema,
-      annotations: { readOnlyHint: true, idempotentHint: false },
-    },
-    async (input) => textResult((await requestWith("screenshot", input)).result ?? null),
-  );
-
-  server.registerTool(
     "super_browser_performance",
     {
       description:
-        "Report performance numbers for the page open now: navigation timing (TTFB, DOMContentLoaded, load), First Paint and First Contentful Paint, Largest Contentful Paint, Cumulative Layout Shift, a resource summary with the slowest requests, and the browser's counters for the tab (JS heap, DOM nodes, layout and style recalculation counts and durations). Measured since the page loaded.",
-      inputSchema: performanceInputSchema,
+        "Report page performance since load: navigation and paint timings, LCP/CLS, slowest resources, and tab counters (JS heap, DOM nodes, layout/style recalculations).",
+      inputSchema: performanceToolSchema,
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
     async (input) => textResult((await requestWith("performance", input)).result ?? null),
@@ -508,8 +644,8 @@ async function main(): Promise<void> {
       "super_browser_storage",
       {
         description:
-          "Read the cookies (HttpOnly ones included), localStorage and sessionStorage of the page open now. area limits it to one of them. These often hold login tokens and personal data, so read only what you need. Values over 4,000 characters are cut and each list stops at 200 entries.",
-        inputSchema: storageInputSchema,
+          "Read cookies (including HttpOnly), localStorage and sessionStorage of the current page; area selects one. Sensitive: often holds login tokens. Values over 4,000 characters are cut; each list caps at 200 entries.",
+        inputSchema: storageToolSchema,
         annotations: { readOnlyHint: true, idempotentHint: true },
       },
       async (input) => textResult((await requestWith("storage", input)).result ?? null),
@@ -521,8 +657,8 @@ async function main(): Promise<void> {
       "super_browser_evaluate",
       {
         description:
-          "Evaluate a JavaScript expression in the page's main frame and return the result as text. Awaits promises by default. Can change the page, so it requires browser control and takes a new observation afterwards.",
-        inputSchema: evaluateInputSchema,
+          "Evaluate a JavaScript expression in the page's main frame; awaits promises by default and returns the result as text. May change the page.",
+        inputSchema: evaluateToolSchema,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
       },
       async (input) => {

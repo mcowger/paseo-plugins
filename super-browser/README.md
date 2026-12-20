@@ -158,12 +158,33 @@ provider accepts session MCP servers, so new OMP agents receive the adapter.
 Pi agents also receive the adapter, but require Pi's optional MCP support to
 launch it.
 
-The injected MCP server exposes `super_browser_status`, `super_browser_capture`,
-`super_browser_acquire_control`, `super_browser_release_control`,
-`super_browser_navigate`, `super_browser_input`, `super_browser_viewport`,
-`super_browser_tabs`, `super_browser_tab_open`, `super_browser_tab_select`,
-`super_browser_tab_close`, and the page-inspection tools below. It does not
-expose arbitrary CDP commands, browser profile access, or filesystem access.
+The injected MCP server exposes `super_browser_capture`, `super_browser_tabs`,
+`super_browser_control`, `super_browser_navigate`, `super_browser_input`,
+`super_browser_viewport`, `super_browser_record`, and the page-inspection tools
+below. Shared rules that apply across tools (control, snapshot refs,
+capture-before-input, and saved files) are stated once in the server's
+instructions to agents. It does not expose arbitrary CDP commands, browser
+profile access, or filesystem access.
+
+The merged tools take a mode or action:
+
+- `super_browser_capture` — `mode: "image"` (default) returns the page state and
+  a frame image (`quality: "low" | "medium" | "high"`); `mode: "state"` returns
+  the state only and reattaches after a lapsed viewer session; `mode: "file"`
+  saves a PNG of the viewport, the whole page (`fullPage`, up to 16,384 pixels
+  per side) or one element (`ref`) under `plugin-data/super-browser/session-files/`
+  and returns its path, size and dimensions (`name` sets the file name).
+- `super_browser_tabs` — `action: "list"`, `"open"`, `"select"` (with `tabId`)
+  or `"close"` (which closes the agent's selected and controlled tab).
+- `super_browser_control` — `action: "acquire"` or `"release"`; shared control
+  needs no acquisition, and acquiring fails while the user holds the exclusive
+  lock.
+- `super_browser_navigate` — `action: "goto"` (with `url`), `"back"`,
+  `"forward"` or `"reload"`.
+- `super_browser_input` — `frame` (the size from the latest capture) and one
+  `event` whose points are `{ x, y }` coordinates in that frame.
+- `super_browser_record` — `kind: "har"` or `"trace"` with `action: "start"` or
+  `"stop"` (`name` sets the file name on stop).
 
 #### Page inspection tools
 
@@ -195,17 +216,17 @@ Agents can read and act on the page without screenshots:
   The limit is set there too and agents cannot change it. Bodies can contain credentials and
   personal data from any page in the super browser, so enable it only when you want an agent to
   see them. Changes apply to adapters started afterwards.
-- `super_browser_har_start` and `super_browser_har_stop` record the browser's network traffic as
-  a HAR file, for a flow the user walks through themselves. Recording covers every tab of the
-  workspace's browser and holds request and response headers, including cookies and tokens;
-  response bodies are embedded as text only while **Allow network body capture** is on. Stop
-  writes the file under `plugin-data/super-browser/session-files/` and returns its absolute path
-  and request count; the agent reads or copies it with its own tools. `name` sets the file name.
-  One recording runs at a time, and the file is deleted when the browser session ends, like saved
-  bodies. `super_browser_trace_start` and `super_browser_trace_stop` do the same for a Chrome
-  DevTools performance trace (a `.json` file for DevTools or Perfetto). Settings, under Shared
-  Browser, has **Allow HAR and trace recording** (off by default); until it is on, the four tools
-  do not exist on agents' tools. Changes apply to adapters started afterwards.
+- `super_browser_record` with `kind: "har"` records the browser's network traffic as a HAR file,
+  for a flow the user walks through themselves. Recording covers every tab of the workspace's
+  browser and holds request and response headers, including cookies and tokens; response bodies
+  are embedded as text only while **Allow network body capture** is on. Stop writes the file under
+  `plugin-data/super-browser/session-files/` and returns its absolute path and request count; the
+  agent reads or copies it with its own tools. `name` sets the file name on stop. One recording
+  runs at a time, and the file is deleted when the browser session ends, like saved bodies.
+  `kind: "trace"` does the same for a Chrome DevTools performance trace (a `.json` file for
+  DevTools or Perfetto). Settings, under Shared Browser, has **Allow HAR and trace recording**
+  (off by default); until it is on, `super_browser_record` does not exist on agents' tools.
+  Changes apply to adapters started afterwards.
 - `super_browser_click_ref` and `super_browser_fill_ref` act on a snapshot ref. The ref is
   re-verified against the live element (role and name) and scrolled into view, then the click or
   text goes through the same trusted native input path as coordinate input. A stale ref or a
@@ -226,9 +247,6 @@ Agents can read and act on the page without screenshots:
 - `super_browser_dialog` reports (`status`), accepts or dismisses a JavaScript dialog (alert,
   confirm, prompt, beforeunload). A dialog blocks the page, so other tools can stall while one is
   open; `wait_for` returns early with the dialog. Accepting and dismissing need browser control.
-- `super_browser_screenshot` saves a PNG of the viewport, the whole page (`fullPage`, up to 16,384
-  pixels per side) or one element (`ref`) under `plugin-data/super-browser/session-files/` and
-  returns its path; the file is deleted when the browser session ends.
 - `super_browser_performance` reports navigation timing, paint timings, Largest Contentful Paint,
   Cumulative Layout Shift, a resource summary and the browser's counters for the tab.
 - `super_browser_storage` reads the page's cookies (HttpOnly included), localStorage and

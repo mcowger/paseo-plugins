@@ -942,7 +942,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
   private lapseMessage(error: unknown): string {
     const seconds = this.browserPolicy.viewerTtlMs / 1000;
     const message = error instanceof Error ? error.message : String(error);
-    return `${message}. The agent's browser viewer session lapses after ${seconds} seconds without any browser call. Call super_browser_status or super_browser_acquire_control to reattach; shared control needs no acquisition.`;
+    return `${message}. The agent's browser viewer session lapses after ${seconds} seconds without any browser call. Call super_browser_capture with mode "state" to reattach; shared control needs no super_browser_control acquisition.`;
   }
 
   /** Read-only page inspection. Updates the observed state so later ref actions are fenced against it. */

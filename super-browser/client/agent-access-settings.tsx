@@ -175,7 +175,7 @@ export function AgentAccessSettings({ theme }: PluginSurfaceProps) {
         />
         <SettingsSwitch
           label="Allow HAR and trace recording"
-          hint="Lets agents record the super browser as a HAR file (super_browser_har_start and super_browser_har_stop) or a Chrome performance trace (super_browser_trace_start and super_browser_trace_stop). A HAR holds request and response headers, including cookies and authorization tokens, for every tab, and response bodies only while Allow network body capture is also on. A trace lists the URLs and activity of every tab. The files are deleted when the browser session ends. Applies to agents whose browser tool starts after the change."
+          hint="Lets agents record the super browser as a HAR file or a Chrome performance trace with super_browser_record. A HAR holds request and response headers, including cookies and authorization tokens, for every tab, and response bodies only while Allow network body capture is also on. A trace lists the URLs and activity of every tab. The files are deleted when the browser session ends. Applies to agents whose browser tool starts after the change."
           value={values.harRecording}
           disabled={settings.saving}
           onValueChange={(harRecording) => saveWithFields({ harRecording })}

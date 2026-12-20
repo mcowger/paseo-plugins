@@ -68,6 +68,12 @@ it("exposes the inspection tools over MCP and hides evaluate, body capture and H
         expect(Object.keys(logsTool?.inputSchema.properties ?? {})).not.toContain("includeBodies");
         expect(names).toEqual(
           expect.arrayContaining([
+            "super_browser_capture",
+            "super_browser_tabs",
+            "super_browser_control",
+            "super_browser_navigate",
+            "super_browser_input",
+            "super_browser_viewport",
             "super_browser_snapshot",
             "super_browser_logs",
             "super_browser_click_ref",
@@ -78,15 +84,11 @@ it("exposes the inspection tools over MCP and hides evaluate, body capture and H
             "super_browser_scroll",
             "super_browser_wait_for",
             "super_browser_dialog",
-            "super_browser_screenshot",
             "super_browser_performance",
           ]),
         );
         expect(names).not.toContain("super_browser_evaluate");
-        expect(names).not.toContain("super_browser_har_start");
-        expect(names).not.toContain("super_browser_har_stop");
-        expect(names).not.toContain("super_browser_trace_start");
-        expect(names).not.toContain("super_browser_trace_stop");
+        expect(names).not.toContain("super_browser_record");
         expect(names).not.toContain("super_browser_storage");
       },
     );
@@ -104,12 +106,18 @@ it("exposes the inspection tools over MCP and hides evaluate, body capture and H
 
         await vi.waitFor(
           async () => {
-            const status = await client.callTool({ name: "super_browser_status", arguments: {} });
+            const status = await client.callTool({
+              name: "super_browser_capture",
+              arguments: { mode: "state" },
+            });
             expect(JSON.stringify(status.content)).toContain("Inspect Fixture");
           },
           { timeout: 20_000 },
         );
-        await client.callTool({ name: "super_browser_acquire_control", arguments: {} });
+        await client.callTool({
+          name: "super_browser_control",
+          arguments: { action: "acquire" },
+        });
         const snapshot = await client.callTool({ name: "super_browser_snapshot", arguments: {} });
         const blocks = snapshot.content as { type: string; text: string }[];
         expect(blocks[1]?.text).toMatch(/button "Save" \[ref=e\d+\]/);
@@ -132,11 +140,14 @@ it("exposes the inspection tools over MCP and hides evaluate, body capture and H
         });
         expect(JSON.stringify(logs.content)).toContain("latestId");
 
-        const started = await client.callTool({ name: "super_browser_har_start", arguments: {} });
+        const started = await client.callTool({
+          name: "super_browser_record",
+          arguments: { kind: "har", action: "start" },
+        });
         expect(started.isError).toBeFalsy();
         const stopped = await client.callTool({
-          name: "super_browser_har_stop",
-          arguments: { name: "mcp-flow" },
+          name: "super_browser_record",
+          arguments: { kind: "har", action: "stop", name: "mcp-flow" },
         });
         expect(stopped.isError).toBeFalsy();
         const { path, requests } = JSON.parse(

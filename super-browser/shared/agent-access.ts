@@ -32,7 +32,7 @@ export const agentAccessSchema = z.object({
   evaluate: z.boolean().default(false),
   /** Whether agents can read request and response bodies through super_browser_logs. Applies to adapters started after a change. */
   networkBodies: z.boolean().default(false),
-  /** Whether agents get the HAR and trace start and stop tools. Applies to adapters started after a change. */
+  /** Whether agents get super_browser_record (HAR and trace recording). Applies to adapters started after a change. */
   harRecording: z.boolean().default(false),
   /** Whether agents get super_browser_storage (cookies, localStorage, sessionStorage). Applies to adapters started after a change. */
   storageAccess: z.boolean().default(false),
