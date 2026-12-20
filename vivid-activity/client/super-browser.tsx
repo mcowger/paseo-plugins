@@ -163,7 +163,7 @@ export function SuperBrowserToolDetail({
   palette,
   styles,
 }: SuperBrowserToolDetailProps): ReactNode {
-  const kind = superBrowserToolKind(toolName);
+  const kind = superBrowserToolKind(toolName, input);
   if (!kind) return null;
   const parsed = parseSuperBrowserOutput(output);
   const inputRecord = asRecord(input);

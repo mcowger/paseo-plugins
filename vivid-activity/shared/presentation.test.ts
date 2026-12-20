@@ -461,7 +461,7 @@ describe("colorful activity presentation", () => {
         name: "mcp_super-browser_super_browser_navigate",
         detail: {
           type: "unknown",
-          input: { action: { kind: "goto", url: "https://example.com/" } },
+          input: { action: "goto", url: "https://example.com/" },
           output: {},
         },
       }),

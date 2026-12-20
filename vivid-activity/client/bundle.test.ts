@@ -97,7 +97,9 @@ describe("client mobile bundle compatibility", () => {
     // 400 → 412 KiB for the Super Browser tool presentation (shared/super-browser.ts: kind detection, header
     // summaries and the MCP-result reader the rows share), about 8 KiB measured.
     // 412 → 416 KiB for recovering OMP's multi-file batch edit calls (details.perFileResults and @@:open input hunks).
-    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(416 * 1024);
+    // 416 → 418 KiB for the merged Super Browser tools (capture/tabs/control/record) resolving their kind from the
+    // call's mode/action, plus the flattened navigate summary: 427 131 bytes measured.
+    expect(Buffer.byteLength(bundle)).toBeLessThanOrEqual(418 * 1024);
     expect(bundle).toContain("function ChangeStat");
     expect(bundle).toContain("function TurnTokens");
     expect(bundle).not.toMatch(/function (?:RunningLoader|LoaderFrame|FoldChanges|sparkleStops|shiftStops)\b/);

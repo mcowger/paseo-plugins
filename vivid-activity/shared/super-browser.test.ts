@@ -44,7 +44,28 @@ describe("Super Browser tool presentation", () => {
     expect(superBrowserToolKind("mcp_super-browser_super_browser_navigate")).toBe("navigate");
     expect(superBrowserToolKind("mcp__super-browser__super_browser_click_ref")).toBe("click_ref");
     expect(superBrowserToolKind("super_browser.navigate")).toBe("navigate");
-    expect(superBrowserToolKind("super_browser_har_stop")).toBe("har_stop");
+    expect(superBrowserToolKind("super_browser_capture")).toBe("capture");
+    expect(superBrowserToolKind("super_browser_capture", { mode: "state" })).toBe("status");
+    expect(superBrowserToolKind("super_browser_capture", { mode: "file" })).toBe("screenshot");
+    expect(superBrowserToolKind("super_browser_tabs")).toBe("tabs");
+    expect(superBrowserToolKind("super_browser_tabs", { action: "open" })).toBe("tab_open");
+    expect(superBrowserToolKind("super_browser_tabs", { action: "select" })).toBe("tab_select");
+    expect(superBrowserToolKind("super_browser_tabs", { action: "close" })).toBe("tab_close");
+    expect(superBrowserToolKind("super_browser_control", { action: "acquire" })).toBe(
+      "acquire_control",
+    );
+    expect(superBrowserToolKind("super_browser_control", { action: "release" })).toBe(
+      "release_control",
+    );
+    expect(superBrowserToolKind("super_browser_record", { kind: "har", action: "start" })).toBe(
+      "har_start",
+    );
+    expect(superBrowserToolKind("super_browser_record", { kind: "har", action: "stop" })).toBe(
+      "har_stop",
+    );
+    expect(superBrowserToolKind("super_browser_record", { kind: "trace", action: "stop" })).toBe(
+      "trace_stop",
+    );
     expect(superBrowserToolKind("super_browser_unknown_thing")).toBeNull();
     expect(superBrowserToolKind("browser_screenshot")).toBeNull();
     expect(superBrowserToolKind("exa_web_search")).toBeNull();
@@ -59,11 +80,12 @@ describe("Super Browser tool presentation", () => {
 
   it("summarizes inputs without quoting typed or filled text", () => {
     expect(
-      superBrowserToolSummary("navigate", {
-        action: { kind: "goto", url: "https://example.com/" },
-      }),
+      superBrowserToolSummary("navigate", { action: "goto", url: "https://example.com/" }),
     ).toBe("https://example.com/");
-    expect(superBrowserToolSummary("navigate", { action: { kind: "back" } })).toBe("Back");
+    expect(superBrowserToolSummary("navigate", { action: "back" })).toBe("Back");
+    expect(superBrowserToolSummary("har_stop", { kind: "har", action: "stop", name: "flow" })).toBe(
+      "flow",
+    );
     expect(
       superBrowserToolSummary("fill_ref", { ref: "e3", text: "hunter2-secret", submit: true }),
     ).toBe("e3 · 14 chars · Enter ↵");

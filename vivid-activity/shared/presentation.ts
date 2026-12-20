@@ -3031,7 +3031,7 @@ export function resolveToolCallPresentation(
           summary: todoToolSummary(detail.output),
         };
       }
-      const browserKind = superBrowserToolKind(item.name);
+      const browserKind = superBrowserToolKind(item.name, detail.input);
       if (browserKind) {
         return {
           category: superBrowserToolCategory(browserKind),

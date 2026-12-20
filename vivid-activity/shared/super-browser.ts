@@ -15,6 +15,7 @@ export type SuperBrowserToolKind =
   | "tab_close"
   | "acquire_control"
   | "release_control"
+  | "control"
   | "navigate"
   | "input"
   | "viewport"
@@ -24,6 +25,7 @@ export type SuperBrowserToolKind =
   | "har_stop"
   | "trace_start"
   | "trace_stop"
+  | "record"
   | "click_ref"
   | "fill_ref"
   | "hover_ref"
@@ -48,6 +50,7 @@ const LABELS: Readonly<Record<SuperBrowserToolKind, string>> = {
   tab_close: "Close Tab",
   acquire_control: "Acquire Control",
   release_control: "Release Control",
+  control: "Browser Control",
   navigate: "Navigate",
   input: "Browser Input",
   viewport: "Viewport",
@@ -57,6 +60,7 @@ const LABELS: Readonly<Record<SuperBrowserToolKind, string>> = {
   har_stop: "Stop HAR",
   trace_start: "Start Trace",
   trace_stop: "Stop Trace",
+  record: "Record",
   click_ref: "Click",
   fill_ref: "Fill",
   hover_ref: "Hover",
@@ -80,6 +84,7 @@ const ICONS: Readonly<Record<SuperBrowserToolKind, string>> = {
   tab_close: "X",
   acquire_control: "Lock",
   release_control: "LockOpen",
+  control: "Lock",
   navigate: "Compass",
   input: "MousePointer2",
   viewport: "Monitor",
@@ -89,6 +94,7 @@ const ICONS: Readonly<Record<SuperBrowserToolKind, string>> = {
   har_stop: "FileJson",
   trace_start: "CircleDot",
   trace_stop: "FileJson",
+  record: "CircleDot",
   click_ref: "MousePointerClick",
   fill_ref: "Pencil",
   hover_ref: "Hand",
@@ -138,6 +144,7 @@ const KINDS: readonly SuperBrowserToolKind[] = [
   "tab_close",
   "acquire_control",
   "release_control",
+  "control",
   "navigate",
   "input",
   "viewport",
@@ -147,6 +154,7 @@ const KINDS: readonly SuperBrowserToolKind[] = [
   "har_stop",
   "trace_start",
   "trace_stop",
+  "record",
   "click_ref",
   "fill_ref",
   "hover_ref",
@@ -164,9 +172,13 @@ const KINDS: readonly SuperBrowserToolKind[] = [
 /**
  * The leaf after `super_browser_`, tolerant of provider spellings: `super_browser_navigate`,
  * `mcp_super-browser_super_browser_navigate`, `mcp__super-browser__super_browser_navigate`, or a
- * Code Mode path like `super_browser.navigate`.
+ * Code Mode path like `super_browser.navigate`. Merged tools resolve their mode/action from the
+ * call input when it is known.
  */
-export function superBrowserToolKind(name: string): SuperBrowserToolKind | null {
+export function superBrowserToolKind(
+  name: string,
+  input?: unknown,
+): SuperBrowserToolKind | null {
   const normalized = name
     .trim()
     .toLowerCase()
@@ -180,9 +192,44 @@ export function superBrowserToolKind(name: string): SuperBrowserToolKind | null 
     at = normalized.indexOf(marker, at + marker.length)
   ) {
     const leaf = normalized.slice(at + marker.length);
+    if (leaf === "capture") return captureKind(input);
+    if (leaf === "tabs") return tabsKind(input);
+    if (leaf === "control") return controlKind(input);
+    if (leaf === "record") return recordKind(input);
     if ((KINDS as readonly string[]).includes(leaf)) return leaf as SuperBrowserToolKind;
   }
   return null;
+}
+
+function captureKind(input: unknown): SuperBrowserToolKind {
+  const mode = fieldString(asRecord(input), "mode");
+  if (mode === "state") return "status";
+  if (mode === "file") return "screenshot";
+  return "capture";
+}
+
+function tabsKind(input: unknown): SuperBrowserToolKind {
+  const action = fieldString(asRecord(input), "action");
+  if (action === "open") return "tab_open";
+  if (action === "select") return "tab_select";
+  if (action === "close") return "tab_close";
+  return "tabs";
+}
+
+function controlKind(input: unknown): SuperBrowserToolKind {
+  const action = fieldString(asRecord(input), "action");
+  if (action === "acquire") return "acquire_control";
+  if (action === "release") return "release_control";
+  return "control";
+}
+
+function recordKind(input: unknown): SuperBrowserToolKind {
+  const record = asRecord(input);
+  const kind = fieldString(record, "kind");
+  const action = fieldString(record, "action");
+  if (!kind && !action) return "record";
+  if (kind === "trace") return action === "stop" ? "trace_stop" : "trace_start";
+  return action === "stop" ? "har_stop" : "har_start";
 }
 
 function asRecord(value: unknown): JsonRecord | null {
@@ -225,10 +272,12 @@ export function superBrowserToolSummary(
   const record = asRecord(input);
   switch (kind) {
     case "navigate": {
-      const action = asRecord(record?.action);
-      const url = fieldString(action, "url") ?? fieldString(record, "url");
+      const nested = asRecord(record?.action);
+      const url = fieldString(nested, "url") ?? fieldString(record, "url");
       if (url) return compactText(url, 160);
-      const verb = fieldString(action, "kind") ?? fieldString(record, "kind");
+      const verb =
+        fieldString(nested, "kind") ??
+        (typeof record?.action === "string" ? record.action : undefined);
       return verb ? verb[0].toUpperCase() + verb.slice(1) : undefined;
     }
     case "capture":
@@ -320,6 +369,12 @@ export function superBrowserToolSummary(
     case "har_stop":
     case "trace_stop":
       return fieldString(record, "name");
+    case "control":
+    case "record": {
+      const kind = fieldString(record, "kind");
+      const action = fieldString(record, "action");
+      return [kind, action].filter(Boolean).join(" · ") || undefined;
+    }
     case "storage":
       return fieldString(record, "area");
     case "evaluate": {
