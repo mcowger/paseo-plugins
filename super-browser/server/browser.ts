@@ -462,6 +462,11 @@ async function getProductionManager(): Promise<RemoteBrowserManager> {
   }
 }
 
+/** Claim the supervisor bridge on plugin load so live agent tickets stay usable across reloads. */
+export async function connectBrowserSupervisor(): Promise<void> {
+  await getProductionManager();
+}
+
 export async function issueAgentTicket(ticket: string): Promise<void> {
   await (await getProductionManager()).issueAgentTicket(ticket);
 }

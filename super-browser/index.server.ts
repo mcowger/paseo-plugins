@@ -9,6 +9,7 @@ import type {
 import {
   bindAgentTicket,
   cleanupBrowserServer,
+  connectBrowserSupervisor,
   ensureBrowserRuntime,
   handleAcquireControl,
   handleApplyDevicePreset,
@@ -158,6 +159,11 @@ export default function contribute(server: PluginServerContext) {
   void ensureBrowserRuntime().catch((error: unknown) => {
     console.warn(
       `super-browser: browser runtime preparation failed (${error instanceof Error ? error.message : "error"}); retrying on next use`,
+    );
+  });
+  void connectBrowserSupervisor().catch((error: unknown) => {
+    console.warn(
+      `super-browser: browser supervisor connection failed (${error instanceof Error ? error.message : "error"}); retrying on next use`,
     );
   });
   // The deadline covers the settings read alone: a setting that cannot be read in time is an unreadable

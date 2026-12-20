@@ -42,6 +42,12 @@ import {
 import { readBrowserVideoRpc } from "../shared/browser-video";
 import { DEFAULT_CAPTURE_QUALITY } from "../shared/capture-settings";
 import { MAX_AGENT_VIEWPORT } from "../shared/viewport-limits";
+import {
+  AGENT_TICKET_STATE_FILE,
+  type AgentTicketSnapshot,
+  AgentTicketStore,
+  type StoredAgentTicket,
+} from "./agent-ticket-store";
 import { SessionManager } from "./browser-policy";
 import { CdpUnknownOutcomeError } from "./cdp";
 import {
@@ -140,6 +146,7 @@ export interface RuntimeOwner<Runtime extends RuntimeInstance = RuntimeInstance>
 
 export interface RuntimeSupervisorOptions<Runtime extends RuntimeInstance> {
   owner: RuntimeOwner<Runtime>;
+  ticketStore?: AgentTicketStore;
   now?: () => number;
   orphanGraceMs?: number;
   heartbeatIntervalMs?: number;
@@ -193,6 +200,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
   private readonly maxWorkspaces: number;
   private readonly schedule: (callback: () => void, delayMs: number) => SupervisorTimer;
   private readonly cancel: (timer: SupervisorTimer) => void;
+  private readonly ticketStore: AgentTicketStore | undefined;
   private readonly workspaces = new Map<string, WorkspaceEntry<Runtime>>();
   private readonly creations = new Map<string, Promise<WorkspaceEntry<Runtime>>>();
   private readonly workspaceOperations = new Map<string, Promise<void>>();
@@ -220,6 +228,8 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       throw new Error("maxWorkspaces must be a positive integer");
     this.schedule = options.schedule ?? setTimeout;
     this.cancel = options.cancel ?? clearTimeout;
+    this.ticketStore = options.ticketStore;
+    if (options.ticketStore) this.restoreAgentTickets(options.ticketStore.restored);
     this.browserPolicy = new SessionManager({
       validateWorkspace: async (workspaceId) => !this.archived.has(workspaceId),
       client: {
@@ -322,6 +332,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
   ): Promise<{ archived: true }> {
     const bridge = this.assertActiveBridge(bridgeId, epoch);
     this.archived.add(workspaceId);
+    await this.revokeWorkspace(workspaceId);
     await bridge.ready;
     const result = await this.archiveWorkspaceLocal(workspaceId);
     this.assertActiveBridge(bridgeId, epoch);
@@ -653,7 +664,11 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       .map(([workspaceId, entry]) => ({ workspaceId, runtimeId: entry.runtime.runtimeId }));
   }
 
-  private issueAgentTicket(bridgeId: string, epoch: number, ticket: string): JsonValue {
+  private async issueAgentTicket(
+    bridgeId: string,
+    epoch: number,
+    ticket: string,
+  ): Promise<JsonValue> {
     this.assertActiveBridge(bridgeId, epoch);
     this.expireUnboundTickets();
     assertOpaqueToken(ticket, "ticket");
@@ -679,16 +694,17 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       lastState: null,
       lastFrame: null,
     });
+    await this.persistAgentTickets();
     return { issued: true };
   }
 
-  private bindAgentTicket(
+  private async bindAgentTicket(
     bridgeId: string,
     epoch: number,
     ticket: string,
     agentId: string,
     workspaceId: string,
-  ): JsonValue {
+  ): Promise<JsonValue> {
     this.assertActiveBridge(bridgeId, epoch);
     this.expireUnboundTickets();
     const binding = this.agentBindings.get(ticket);
@@ -699,6 +715,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     const revoked = this.revokedAgents.get(agentId);
     if (revoked && binding.seq <= revoked.ticketSeq) {
       this.agentBindings.delete(ticket);
+      await this.persistAgentTickets();
       throw new RuntimeProtocolError("AUTHENTICATION_FAILED", "Agent was revoked");
     }
     binding.agentId = agentId;
@@ -717,6 +734,7 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       console.warn("[super-browser] agent ticket cap reached; dropped the oldest bound ticket");
       if (dropped?.viewerToken) void this.browserPolicy.detach(dropped.viewerToken).catch(() => {});
     }
+    await this.persistAgentTickets();
     return { bound: true };
   }
 
@@ -724,11 +742,10 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
     this.assertActiveBridge(bridgeId, epoch);
     this.revokedAgents.set(agentId, { ticketSeq: this.ticketSeq, at: this.now() });
     const tickets = this.agentTickets.get(agentId);
-    if (!tickets) return { revoked: 0 };
     const viewers: string[] = [];
     let revoked = 0;
     // Remove every credential synchronously before waiting on viewer cleanup.
-    for (const ticket of tickets) {
+    for (const ticket of tickets ?? []) {
       const binding = this.agentBindings.get(ticket);
       if (!binding) continue;
       this.agentBindings.delete(ticket);
@@ -736,7 +753,9 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
       if (binding.viewerToken) viewers.push(binding.viewerToken);
     }
     this.agentTickets.delete(agentId);
+    const persisted = this.persistAgentTickets();
     await Promise.allSettled(viewers.map((viewerToken) => this.browserPolicy.detach(viewerToken)));
+    await persisted;
     return { revoked };
   }
 
@@ -1221,8 +1240,10 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
 
   private async revokeWorkspace(workspaceId: string): Promise<void> {
     const viewers: string[] = [];
+    let removed = false;
     for (const [ticket, binding] of this.agentBindings) {
       if (binding.workspaceId !== workspaceId) continue;
+      removed = true;
       this.agentBindings.delete(ticket);
       if (binding.viewerToken) viewers.push(binding.viewerToken);
       if (binding.agentId) {
@@ -1231,7 +1252,9 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         if (tickets?.size === 0) this.agentTickets.delete(binding.agentId);
       }
     }
+    const persisted = removed ? this.persistAgentTickets() : Promise.resolve();
     await Promise.allSettled(viewers.map((viewerToken) => this.browserPolicy.detach(viewerToken)));
+    await persisted;
   }
 
   async stopAll(): Promise<void> {
@@ -1385,6 +1408,82 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         this.agentBindings.delete(ticket);
     for (const [agentId, revoked] of this.revokedAgents)
       if (revoked.at <= deadline) this.revokedAgents.delete(agentId);
+  }
+
+  /** Rebuild ticket authority from disk; live viewer and observation state starts empty. */
+  private restoreAgentTickets(state: AgentTicketSnapshot): void {
+    const deadline = this.now() - AGENT_TICKET_TTL_MS;
+    this.ticketSeq = Math.max(this.ticketSeq, state.ticketSeq);
+    for (const revoked of state.revokedAgents) {
+      if (revoked.at <= deadline) continue;
+      this.revokedAgents.set(revoked.agentId, {
+        ticketSeq: revoked.ticketSeq,
+        at: revoked.at,
+      });
+      if (revoked.ticketSeq > this.ticketSeq) this.ticketSeq = revoked.ticketSeq;
+    }
+    const restorable: Array<{ stored: StoredAgentTicket; agentId: string | null }> = [];
+    const unbound = state.tickets
+      .filter((ticket) => ticket.agentId === null && ticket.issuedAt > deadline)
+      .slice(-MAX_UNBOUND_AGENT_TICKETS);
+    for (const stored of unbound) restorable.push({ stored, agentId: null });
+    const boundByAgent = new Map<string, StoredAgentTicket[]>();
+    for (const stored of state.tickets) {
+      if (stored.agentId === null || stored.workspaceId === null) continue;
+      const tickets = boundByAgent.get(stored.agentId) ?? [];
+      tickets.push(stored);
+      boundByAgent.set(stored.agentId, tickets);
+    }
+    for (const [agentId, tickets] of boundByAgent) {
+      const revoked = this.revokedAgents.get(agentId);
+      const kept = tickets
+        .filter((stored) => !revoked || stored.seq > revoked.ticketSeq)
+        .slice(-MAX_BOUND_TICKETS_PER_AGENT);
+      for (const stored of kept) restorable.push({ stored, agentId });
+    }
+    for (const { stored, agentId } of restorable) {
+      if (stored.seq > this.ticketSeq) this.ticketSeq = stored.seq;
+      const binding: AgentBinding = {
+        ticket: stored.ticket,
+        issuedAt: stored.issuedAt,
+        seq: stored.seq,
+        agentId,
+        workspaceId: agentId === null ? null : stored.workspaceId,
+        tabId: null,
+        selectionRevision: 0,
+        viewerToken: null,
+        lastState: null,
+        lastFrame: null,
+      };
+      this.agentBindings.set(binding.ticket, binding);
+      if (binding.agentId !== null) {
+        let tickets = this.agentTickets.get(binding.agentId);
+        if (!tickets) {
+          tickets = new Set();
+          this.agentTickets.set(binding.agentId, tickets);
+        }
+        tickets.add(binding.ticket);
+      }
+    }
+  }
+
+  private persistAgentTickets(): Promise<void> {
+    if (!this.ticketStore) return Promise.resolve();
+    const tickets = [...this.agentBindings.values()].map((binding) => ({
+      ticket: binding.ticket,
+      agentId: binding.agentId,
+      workspaceId: binding.workspaceId,
+      seq: binding.seq,
+      issuedAt: binding.issuedAt,
+    }));
+    tickets.sort((left, right) => left.seq - right.seq);
+    const revokedAgents = [...this.revokedAgents].map(([agentId, revoked]) => ({
+      agentId,
+      ticketSeq: revoked.ticketSeq,
+      at: revoked.at,
+    }));
+    revokedAgents.sort((left, right) => left.agentId.localeCompare(right.agentId));
+    return this.ticketStore.write({ ticketSeq: this.ticketSeq, tickets, revokedAgents });
   }
 
   private armBridgeTimeout(bridge: ActiveBridge): void {
@@ -1574,7 +1673,8 @@ export async function startSupervisorServer<Runtime extends RuntimeInstance>(
   paths = resolveSupervisorPaths(),
 ): Promise<{ close: () => Promise<void>; supervisor: RuntimeSupervisor<Runtime> }> {
   const releaseLock = await acquireStartupLock(paths.lock);
-  const supervisor = new RuntimeSupervisor({ owner });
+  const ticketStore = await AgentTicketStore.open(join(paths.root, AGENT_TICKET_STATE_FILE));
+  const supervisor = new RuntimeSupervisor({ owner, ticketStore });
   const sockets = new Set<Socket>();
   let globalInFlight = 0;
   let globalMediaInFlight = 0;
@@ -1769,6 +1869,7 @@ export async function startSupervisorServer<Runtime extends RuntimeInstance>(
           server.close((error) => (error ? reject(error) : resolve())),
         ),
         supervisor.stopAll(),
+        ticketStore.flush(),
       ]);
       try {
         const shutdownFailures = results.filter(

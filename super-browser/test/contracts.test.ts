@@ -20,6 +20,7 @@ import {
 const browserMocks = vi.hoisted(() => ({
   bindAgentTicket: vi.fn(),
   cleanupBrowserServer: vi.fn(),
+  connectBrowserSupervisor: vi.fn().mockResolvedValue(undefined),
   handleAcquireControl: vi.fn(),
   handleApplyDevicePreset: vi.fn(),
   handleAttachBrowser: vi.fn(),

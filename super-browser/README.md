@@ -68,7 +68,15 @@ plugin subprocess. Closing a panel, disconnecting a client, or losing the plugin
 that client's viewer/control tokens but does not immediately close Chromium. A replacement plugin
 bridge can reclaim the existing workspace runtime. If no bridge reconnects, the supervisor closes
 all orphaned runtimes after a 120-second grace period. A missed heartbeat fences the old bridge after
-30 seconds; the bridge sends heartbeats every 10 seconds.
+30 seconds; the bridge sends heartbeats every 10 seconds. The plugin claims the bridge as soon as it
+loads, so a plugin reload keeps the existing runtimes instead of letting the orphan grace close them.
+
+Bound agent tickets are persisted in a private `agent-tickets.json` under the supervisor directory
+(mode 0600) with the ticket, agent id and workspace id, so an open agent session keeps its browser
+access across a plugin reload or supervisor restart. Live viewer, tab and observation state is not
+stored: after a restart the agent reattaches and must observe the page again before acting. Agent
+revocations, workspace archives, the per-agent ticket cap and the ten-minute unbound-ticket lifetime
+apply across restarts. A missing, corrupt or non-private state file is treated as empty.
 
 The browser actions menu has **Close super browser**. After confirmation,
 it stops that workspace's Chromium process and ends every viewer and agent connection to it, even
@@ -110,9 +118,10 @@ Each prepared bundle records a `bundle-fingerprint` of the sources it was built 
 before first use the plugin server recomputes that fingerprint from the installed sources: a missing
 or stale bundle (including a legacy bundle with no fingerprint) is rebuilt rather than silently
 reused, and a running supervisor whose reported fingerprint is stale is restarted, which closes its
-open browser sessions (profiles and logins are preserved). Agent sessions that are already open keep
-their already-launched MCP bundle until they end; start a new agent session to pick up a rebuilt
-MCP bundle. Run `npm run runtime:check` to verify the live bundle and supervisor match your sources.
+open browser sessions (profiles and logins are preserved); bound agent tickets survive the restart
+and reconnecting agent clients keep their access. Agent sessions that are already open keep their
+already-launched MCP bundle until they end; start a new agent session to pick up a rebuilt MCP
+bundle. Run `npm run runtime:check` to verify the live bundle and supervisor match your sources.
 After changing `server/` sources the normal reload is therefore sufficient — no manual rebuild is
 needed — but confirm with `npm run runtime:check` (exit 0 means current) before trusting a test
 against the live host.
@@ -302,7 +311,7 @@ has a workspace; in "Every new agent" mode this does nothing more.
 **Labels.** An entry is a label key (`team`: any agent with that label) or `key=value` (`team=blue`:
 that label with exactly that value). Matching is exact and case-sensitive. Labels are not on the
 `agent.create` request, only on the session-open request, so a label is decided only there. The tickets are revoked together when the agent is
-archived, and an agent keeps at most eight bound tickets (the oldest is dropped first, its viewer is detached, and the log gets one line). A bind for a ticket that was issued before the agent was revoked is refused, however late it arrives; a ticket issued after the revocation, for example by a restored agent, binds normally. Helper (background) agents, history sessions and sessions without a workspace are skipped. If
+archived, and an agent keeps at most eight bound tickets (the oldest is dropped first, its viewer is detached, and the log gets one line). Bound tickets and revocations are persisted across supervisor restarts, so an open session keeps access after a plugin reload. A bind for a ticket that was issued before the agent was revoked is refused, however late it arrives; a ticket issued after the revocation, for example by a restored agent, binds normally. Helper (background) agents, history sessions and sessions without a workspace are skipped. If
 the ticket cannot be issued or bound the session opens without the tool and the log gets one line. In
 "Every new agent" mode this does nothing, because every new agent already has the tool; an agent that
 the create hook already gave a ticket is not given a second one.

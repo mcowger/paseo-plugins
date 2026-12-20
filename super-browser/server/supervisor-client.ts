@@ -38,6 +38,8 @@ export interface SupervisorClientOptions {
 
 const LAUNCH_CONNECT_ATTEMPTS = 50;
 const LAUNCH_CONNECT_INTERVAL_MS = 100;
+const AGENT_CONNECT_ATTEMPTS = 50;
+const AGENT_CONNECT_INTERVAL_MS = 100;
 
 /** No supervisor is listening: the endpoint file or its socket is gone, or nothing accepts on it. */
 function isSupervisorMissing(error: unknown): boolean {
@@ -357,6 +359,7 @@ export class AgentSupervisorClient {
   private socket: Socket | null = null;
   private receiveBuffer = "";
   private closed = false;
+  private connecting: Promise<void> | null = null;
 
   constructor(options: AgentSupervisorClientOptions) {
     this.ticket = options.ticket;
@@ -364,8 +367,39 @@ export class AgentSupervisorClient {
   }
 
   async open(): Promise<void> {
-    if (this.socket) throw new Error("Agent supervisor client is already connected");
     this.closed = false;
+    await this.ensureConnected();
+  }
+
+  /** Connect on demand: a supervisor restart closes the old socket and rewrites the endpoint. */
+  private async ensureConnected(): Promise<void> {
+    if (this.socket && !this.socket.destroyed) return;
+    if (this.socket) this.handleClose(new Error("Supervisor connection closed"));
+    if (this.closed) throw new Error("Agent supervisor client is disconnected");
+    this.connecting ??= this.connectRetrying().finally(() => {
+      this.connecting = null;
+    });
+    await this.connecting;
+    if (this.closed) throw new Error("Agent supervisor client is disconnected");
+  }
+
+  private async connectRetrying(): Promise<void> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < AGENT_CONNECT_ATTEMPTS; attempt += 1) {
+      if (this.closed) throw new Error("Agent supervisor client is disconnected");
+      try {
+        await this.connectOnce();
+        return;
+      } catch (error) {
+        lastError = error;
+        if (!isAgentReconnectable(error) || attempt + 1 >= AGENT_CONNECT_ATTEMPTS) throw error;
+      }
+      await sleep(AGENT_CONNECT_INTERVAL_MS);
+    }
+    throw lastError;
+  }
+
+  private async connectOnce(): Promise<void> {
     const endpointText = await readPrivateFile(this.paths.endpoint);
     const parsed: unknown = JSON.parse(endpointText);
     if (
@@ -378,17 +412,31 @@ export class AgentSupervisorClient {
     const endpoint = parsed as EndpointFile;
     if (endpoint.version !== RUNTIME_PROTOCOL_VERSION || typeof endpoint.socket !== "string")
       throw new Error("Supervisor endpoint protocol mismatch");
-    this.socket = await new Promise<Socket>((resolve, reject) => {
-      const socket = createConnection(endpoint.socket);
-      socket.once("connect", () => resolve(socket));
-      socket.once("error", reject);
+    const connection = Promise.withResolvers<Socket>();
+    const pending = createConnection(endpoint.socket);
+    pending.once("connect", () => connection.resolve(pending));
+    pending.once("error", (error) => connection.reject(error));
+    const socket = await connection.promise;
+    if (this.closed) {
+      socket.destroy();
+      throw new Error("Agent supervisor client is disconnected");
+    }
+    this.receiveBuffer = "";
+    this.socket = socket;
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      if (this.socket === socket) this.consume(chunk);
     });
-    this.socket.setEncoding("utf8");
-    this.socket.on("data", (chunk: string) => this.consume(chunk));
-    this.socket.once("close", () => this.handleClose(new Error("Supervisor connection closed")));
-    this.socket.on("error", (error) => this.handleClose(error));
+    socket.once("close", () => {
+      if (this.socket === socket) this.handleClose(new Error("Supervisor connection closed"));
+    });
+    socket.on("error", (error) => {
+      if (this.socket === socket) this.handleClose(error);
+    });
   }
+
   async request(operation: AgentBrowserOperation, input: JsonValue): Promise<JsonValue> {
+    await this.ensureConnected();
     const socket = this.socket;
     if (!socket || socket.destroyed) throw new Error("Agent supervisor client is not connected");
     const id = randomUUID();
@@ -446,9 +494,18 @@ export class AgentSupervisorClient {
     if (this.closed && this.pending.size === 0) return;
     this.socket?.destroy();
     this.socket = null;
+    this.receiveBuffer = "";
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
   }
+}
+
+function isAgentReconnectable(error: unknown): boolean {
+  if (isSupervisorMissing(error)) return true;
+  return (
+    error instanceof SyntaxError ||
+    (error instanceof Error && error.message === "Invalid supervisor endpoint file")
+  );
 }
 
 async function readPrivateFile(path: string): Promise<string> {

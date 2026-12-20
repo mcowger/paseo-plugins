@@ -3,6 +3,7 @@ import type * as NodeNet from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AGENT_TICKET_STATE_FILE, AgentTicketStore } from "../server/agent-ticket-store";
 import { CdpUnknownOutcomeError } from "../server/cdp";
 import {
   type AgentBrowserOperation,
@@ -121,9 +122,13 @@ class AgentRuntimeOwner implements RuntimeOwner<AgentRuntime> {
 const supervisors: RuntimeSupervisor<AgentRuntime>[] = [];
 let requestId = 0;
 
-function createHarness(now: () => number = Date.now) {
+function createHarness(now: () => number = Date.now, ticketStore?: AgentTicketStore) {
   const owner = new AgentRuntimeOwner();
-  const supervisor = new RuntimeSupervisor({ owner, now });
+  const supervisor = new RuntimeSupervisor({
+    owner,
+    now,
+    ...(ticketStore ? { ticketStore } : {}),
+  });
   supervisors.push(supervisor);
   return { owner, supervisor, bridge: supervisor.claimBridge("plugin-bridge") };
 }
@@ -1359,5 +1364,147 @@ describe("agent super-browser authorization", () => {
     expect(result.tabId).toBe("page-two");
     expect(result.state.tabId).toBe("page-two");
     expect(creates).toBe(1);
+  });
+});
+
+describe("agent ticket persistence", () => {
+  it("restores bound tickets across a restart and drops expired unbound ones", async () => {
+    const root = await mkdtemp(join(tmpdir(), "super-browser-ticket-state-"));
+    const statePath = join(resolveSupervisorPaths(root).root, AGENT_TICKET_STATE_FILE);
+    let clock = 1_000_000;
+    try {
+      const first = createHarness(() => clock, await AgentTicketStore.open(statePath));
+      const bound = ticket("persisted-bound");
+      const expired = ticket("persisted-expired");
+      await issueTicket(first.supervisor, first.bridge, expired);
+      await issueTicket(first.supervisor, first.bridge, bound);
+      await bindTicket(first.supervisor, first.bridge, bound, "agent-one", "workspace-one");
+      clock += 10 * 60_000 + 1;
+      await first.supervisor.stopAll();
+
+      const second = createHarness(() => clock, await AgentTicketStore.open(statePath));
+      await expect(
+        bindTicket(second.supervisor, second.bridge, expired, "agent-two", "workspace-two"),
+      ).rejects.toMatchObject({ code: "AUTHENTICATION_FAILED", message: "Unknown agent ticket" });
+      const restored = await agentRequest<{ state: BrowserState }>(
+        second.supervisor,
+        bound,
+        "status",
+      );
+      expect(restored.state.workspaceId).toBe("workspace-one");
+      await second.supervisor.stopAll();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("restores revocations and the ticket sequence", async () => {
+    const root = await mkdtemp(join(tmpdir(), "super-browser-ticket-revoked-"));
+    const statePath = join(resolveSupervisorPaths(root).root, AGENT_TICKET_STATE_FILE);
+    const clock = 1_000_000;
+    try {
+      const first = createHarness(() => clock, await AgentTicketStore.open(statePath));
+      const bound = ticket("revoked-bound");
+      const late = ticket("revoked-late");
+      await issueTicket(first.supervisor, first.bridge, bound);
+      await bindTicket(first.supervisor, first.bridge, bound, "agent-one", "workspace-one");
+      await issueTicket(first.supervisor, first.bridge, late);
+      await revokeAgent(first.supervisor, first.bridge, "agent-one");
+      await first.supervisor.stopAll();
+
+      const second = createHarness(() => clock, await AgentTicketStore.open(statePath));
+      await expect(agentRequest(second.supervisor, bound, "status")).rejects.toMatchObject({
+        code: "AUTHENTICATION_FAILED",
+      });
+      await expect(
+        bindTicket(second.supervisor, second.bridge, late, "agent-one", "workspace-one"),
+      ).rejects.toMatchObject({
+        code: "AUTHENTICATION_FAILED",
+        message: "Agent was revoked",
+      });
+      const fresh = ticket("restored-agent");
+      await issueTicket(second.supervisor, second.bridge, fresh);
+      await bindTicket(second.supervisor, second.bridge, fresh, "agent-one", "workspace-one");
+      const restored = await agentRequest<{ state: BrowserState }>(
+        second.supervisor,
+        fresh,
+        "status",
+      );
+      expect(restored.state.workspaceId).toBe("workspace-one");
+      await second.supervisor.stopAll();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("removes persisted tickets when a workspace is archived", async () => {
+    const root = await mkdtemp(join(tmpdir(), "super-browser-ticket-archived-"));
+    const statePath = join(resolveSupervisorPaths(root).root, AGENT_TICKET_STATE_FILE);
+    const clock = 1_000_000;
+    try {
+      const first = createHarness(() => clock, await AgentTicketStore.open(statePath));
+      const archived = ticket("archived-workspace");
+      await issueTicket(first.supervisor, first.bridge, archived);
+      await bindTicket(first.supervisor, first.bridge, archived, "agent-one", "workspace-one");
+      await first.supervisor.dispatch({
+        id: `request-${++requestId}`,
+        version: RUNTIME_PROTOCOL_VERSION,
+        token: "unused-by-direct-dispatch",
+        method: "workspace.archive",
+        bridgeId: first.bridge.bridgeId,
+        epoch: first.bridge.epoch,
+        workspaceId: "workspace-one",
+      });
+      await first.supervisor.stopAll();
+
+      const second = createHarness(() => clock, await AgentTicketStore.open(statePath));
+      await expect(agentRequest(second.supervisor, archived, "status")).rejects.toMatchObject({
+        code: "AUTHENTICATION_FAILED",
+      });
+      await second.supervisor.stopAll();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reconnects an open agent client to a restarted supervisor with its binding intact", async () => {
+    const root = await mkdtemp(join(tmpdir(), "super-browser-ticket-restart-"));
+    const paths = resolveSupervisorPaths(root);
+    const agentTicket = ticket("socket-restart");
+    const agent = new AgentSupervisorClient({ ticket: agentTicket, paths });
+    const first = await startSupervisorServer(new AgentRuntimeOwner(), paths);
+    const firstAdmin = new SupervisorClient({ bridgeId: "first-bridge", paths });
+    try {
+      await firstAdmin.connect();
+      await firstAdmin.issueAgentTicket(agentTicket);
+      await firstAdmin.bindAgentTicket(agentTicket, "agent-one", "workspace-one");
+      await agent.open();
+      const before = await agent.request("status", {});
+      expect(stateOf(before as unknown as { state: BrowserState }).workspaceId).toBe(
+        "workspace-one",
+      );
+      firstAdmin.disconnect();
+      await first.close();
+
+      const secondOwner = new AgentRuntimeOwner();
+      const second = await startSupervisorServer(secondOwner, paths);
+      const secondAdmin = new SupervisorClient({ bridgeId: "second-bridge", paths });
+      try {
+        await secondAdmin.connect();
+        const after = await agent.request("status", {});
+        expect(stateOf(after as unknown as { state: BrowserState }).workspaceId).toBe(
+          "workspace-one",
+        );
+        expect(secondOwner.states.has("workspace-one")).toBe(true);
+      } finally {
+        secondAdmin.disconnect();
+        await second.close();
+      }
+    } finally {
+      agent.disconnect();
+      firstAdmin.disconnect();
+      await first.close().catch(() => undefined);
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
