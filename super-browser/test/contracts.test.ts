@@ -706,6 +706,33 @@ describe("agent access by label", () => {
     expect(result.env).not.toHaveProperty("PASEO_SUPER_BROWSER_TICKET");
   });
 
+  it("registers the same ticket again when the supervisor no longer knows it", async () => {
+    const { open: hook } = captureHooks(ready({ labels: ["team"] }));
+    const ticket = "t".repeat(32);
+    browserMocks.bindAgentTicket.mockRejectedValueOnce(new Error("Unknown agent ticket"));
+    await hook({
+      request: open({ reason: "create", env: { PASEO_SUPER_BROWSER_TICKET: ticket } }),
+    });
+    expect(browserMocks.issueAgentTicket).toHaveBeenCalledWith(ticket);
+    expect(browserMocks.bindAgentTicket).toHaveBeenCalledTimes(2);
+    expect(browserMocks.bindAgentTicket).toHaveBeenLastCalledWith(ticket, "agent-1", "ws_a");
+  });
+
+  it("opens a new session, and does not throw, when the create-hook ticket cannot be bound", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { open: hook } = captureHooks(ready({ labels: ["team"] }));
+      browserMocks.bindAgentTicket.mockRejectedValueOnce(new Error("Agent was revoked"));
+      const input = open({ reason: "create", env: { PASEO_SUPER_BROWSER_TICKET: "t".repeat(32) } });
+      const result = await hook({ request: input });
+      expect(result.env).not.toHaveProperty("PASEO_SUPER_BROWSER_TICKET");
+      expect(browserMocks.issueAgentTicket).not.toHaveBeenCalled();
+      expect(String(warn.mock.calls[0]?.[0])).toMatch(/could not bind.*Agent was revoked/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("leaves a resumed agent that carries a create-hook ticket in its env untouched", async () => {
     const { open: hook } = captureHooks(ready({ labels: ["team"] }));
     const input = open({ reason: "resume", env: { PASEO_SUPER_BROWSER_TICKET: "t".repeat(32) } });

@@ -257,7 +257,28 @@ export default function contribute(server: PluginServerContext) {
     const ticket = request.env[TICKET_ENV];
     if (request.reason === "create" && ticket) {
       if (request.purpose !== "interactive" || !request.workspaceId) return request;
-      await bindAgentTicket(ticket, request.agentId, request.workspaceId);
+      const { agentId, workspaceId } = request;
+      const bind = () =>
+        withinDeadline(
+          bindAgentTicket(ticket, agentId, workspaceId),
+          TICKET_ISSUE_TIMEOUT_MS,
+          "Super Browser ticket binding timed out",
+        );
+      try {
+        try {
+          await bind();
+        } catch (error) {
+          // The supervisor no longer holds the ticket (expired before the session opened, or lost). The agent's stored
+          // MCP server still carries it, so registering the same ticket again restores access. Other rejections stand.
+          if (!(error instanceof Error && error.message === "Unknown agent ticket")) throw error;
+          if (!(await issueTicketWithinDeadline(ticket))) throw error;
+          await bind();
+        }
+      } catch (error) {
+        console.warn(
+          `super-browser: could not bind the agent's browser ticket (${error instanceof Error ? error.message : "error"}); the session opens without browser access`,
+        );
+      }
       const { [TICKET_ENV]: _ticket, ...environment } = request.env;
       return { ...request, env: environment };
     }
