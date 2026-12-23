@@ -778,7 +778,6 @@
     "collapseTitle": "Collapse {title}",
     "expandPrompt": "Expand prompt: {text}",
     "collapsePrompt": "Collapse prompt: {text}",
-    "mcpSummary": "{server} · {tool}",
     "scoreSuffix": " · {score}%",
     "numberedStep": "{number}. {title}",
     "childOnHost": "Running on {host}",

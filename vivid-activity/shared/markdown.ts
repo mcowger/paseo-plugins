@@ -118,5 +118,6 @@ export function parseReasoningMarkdown(text: string): ReasoningMarkdownBlock[] {
     });
   }
 
+  while (blocks[blocks.length - 1]?.type === "spacer") blocks.pop();
   return blocks;
 }

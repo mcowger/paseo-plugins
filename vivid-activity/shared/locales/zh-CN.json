@@ -703,7 +703,6 @@
     "collapseTitle": "收起 {title}",
     "expandPrompt": "展开提示词：{text}",
     "collapsePrompt": "收起提示词：{text}",
-    "mcpSummary": "{server} · {tool}",
     "scoreSuffix": " · {score}%",
     "numberedStep": "{number}. {title}",
     "childOnHost": "在 {host} 上运行",

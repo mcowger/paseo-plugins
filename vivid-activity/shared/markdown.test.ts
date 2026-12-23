@@ -30,6 +30,15 @@ describe("reasoning markdown", () => {
     ]);
   });
 
+  it("omits trailing blank lines while preserving spacing between paragraphs", () => {
+    expect(parseReasoningMarkdown("**Running checks**\n\nNext line\n  \n")).toEqual([
+      { type: "paragraph", text: "**Running checks**" },
+      { type: "spacer" },
+      { type: "paragraph", text: "Next line" },
+    ]);
+    expect(parseReasoningMarkdown("\n  \n")).toEqual([]);
+  });
+
   it("keeps an unclosed fenced block together", () => {
     expect(parseReasoningMarkdown("before\n```json\n{\n  \"ok\": true\n")).toEqual([
       { type: "paragraph", text: "before" },
