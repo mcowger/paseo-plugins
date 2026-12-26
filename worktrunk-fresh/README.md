@@ -32,7 +32,7 @@ Fork checkouts always run with `--no-hooks` and never `--yes`.
 
 ## Requirements
 
-- Paseo `>= 0.18.0`
+- Paseo `>= 0.22.4`
 - `wt` on the daemon's `PATH`, or `WORKTRUNK_BIN` set in the daemon environment
 - Tested with Worktrunk `wt` 0.83.0
 

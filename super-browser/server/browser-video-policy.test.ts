@@ -189,7 +189,7 @@ describe("video authority", () => {
     const f = fixture();
     const a = await f.manager.attach("workspace", "A");
     f.change();
-    f.duringMetadata(() => f.advance(46_000));
+    f.duringMetadata(() => f.advance(31 * 60_000));
     await expect(f.manager.readVideo(input(a.viewerToken))).rejects.toThrow("Viewer token");
   });
 
@@ -389,8 +389,8 @@ it("stops failed capture when the last viewer expires without a detach request",
     const a = await f.manager.attach("workspace", "A");
     f.readStatus("unsupported");
     await f.manager.readVideo(input(a.viewerToken));
-    f.advance(120_000);
-    await vi.advanceTimersByTimeAsync(120_000);
+    f.advance(31 * 60_000);
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
     expect(f.calls.filter((call) => call === "video.stop")).toHaveLength(1);
   } finally {
     vi.useRealTimers();

@@ -62,7 +62,7 @@ function createHarness(pages: Array<AgentPage | Promise<AgentPage>>) {
     paseo: { agents: { list } },
     rpc: vi.fn(async () => ({ workspaceIds: ["workspace-one", "workspace-two"] })),
     addComposerPill,
-    openPanel: vi.fn(),
+    workspaceLayout: vi.fn(),
   };
 
   return {

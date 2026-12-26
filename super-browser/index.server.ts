@@ -230,7 +230,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(resizeBrowserRpc, handleResizeBrowser);
   server.handle(applyDevicePresetRpc, handleApplyDevicePreset);
   server.handle(sendBrowserInputRpc, handleSendBrowserInput);
-  server.before("agent.create", async ({ request }, context) => {
+  server.addHook("agent.create.before", async ({ request }, context) => {
     if (request.config.internal) return request;
     // Decide before any ticket or supervisor work, so an agent that is not allowed costs nothing.
     const access = await readAccess();
@@ -253,7 +253,7 @@ export default function contribute(server: PluginServerContext) {
     };
   });
 
-  server.before("agent.session_open", async ({ request }, context) => {
+  server.addHook("agent.open.before", async ({ request }, context) => {
     const ticket = request.env[TICKET_ENV];
     if (request.reason === "create" && ticket) {
       if (request.purpose !== "interactive" || !request.workspaceId) return request;
@@ -308,7 +308,7 @@ export default function contribute(server: PluginServerContext) {
     const projectOf = async (workspaceId: string) =>
       (await lookupWorkspaces(context?.paseo as PluginHookContext["paseo"])).find(
         (workspace) => workspace.id === workspaceId,
-      )?.projectId;
+      )?.projectId ?? undefined;
     const access = await readAccess(true);
     const allowed = await agentGetsBrowserAtOpen(
       access,
@@ -344,9 +344,13 @@ export default function contribute(server: PluginServerContext) {
     } as PluginSessionOpenRequest;
   };
 
-  server.on("agent.archived", ({ agent }) => revokeAgentBrowserAccess(agent.id));
+  server.addHook("agent.archive.after", async ({ agent }) => {
+    await revokeAgentBrowserAccess(agent.id);
+  });
 
-  server.on("workspace.archived", ({ workspace }) => handleWorkspaceArchived(workspace.id));
+  server.addHook("workspace.archive.after", async ({ workspace }) => {
+    await handleWorkspaceArchived(workspace.id);
+  });
 
   return cleanupBrowserServer;
 }

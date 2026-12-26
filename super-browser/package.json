@@ -34,9 +34,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
-    "@getpaseo/client": "0.20.0",
-    "@getpaseo/plugin": "0.20.0",
-    "@getpaseo/protocol": "0.20.0",
+    "@getpaseo/client": "0.22.4",
+    "@getpaseo/plugin": "0.22.4",
+    "@getpaseo/protocol": "0.22.4",
     "@tanstack/react-query": "^5.102.3",
     "@types/node": "^24.10.1",
     "@types/react": "~19.2.0",

@@ -1,7 +1,7 @@
 # frp tunnel
 
 Tunnel provider that exposes a local HTTP service (a workspace service or any `tunnel.exposure.open` target) through a
-self-hosted [frp](https://github.com/fatedier/frp) server. Requires Paseo 0.19.0 or later.
+self-hosted [frp](https://github.com/fatedier/frp) server. Requires Paseo 0.22.4 or later.
 
 Each exposure runs `frpc` with a generated `http` proxy on the subdomain Paseo or the template chooses, and
 reports `https://<subdomain>.<subdomainHost>` once frpc logs `start proxy success`. Closing the
@@ -26,7 +26,7 @@ exposure stops frpc. The auth token is written to a `0600` temp config that is d
 ## Using it
 
 Configure the server in Settings → frp tunnel. Then open a workspace's **Scripts** menu, pick a
-running service, and choose **frp** under its tunnel providers (Paseo 0.19). Paseo shows the public
+running service, and choose **frp** under its tunnel providers. Paseo shows the public
 URL with Open, Copy and Stop, and closes the tunnel when the service stops or the workspace is
 archived. The plugin only supplies the provider; the UI and lifecycle belong to Paseo.
 

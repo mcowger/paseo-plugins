@@ -52,7 +52,7 @@ export function contributeSuperBrowserClient(client: PluginClientContext) {
         behavior: {
           kind: "action",
           onPress() {
-            client.openPanel("super-browser", { workspaceId });
+            client.workspaceLayout(workspaceId).open({ panelId: "super-browser" });
           },
         },
       },

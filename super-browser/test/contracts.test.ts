@@ -92,12 +92,11 @@ function captureHooks(readAccess?: () => Promise<unknown>): {
       definition.id === "agent-access" && readAccess ? { read: readAccess } : undefined,
     ),
     handle: vi.fn(),
-    before: vi.fn((name: string, handler: unknown) => {
-      if (name === "agent.create") create = handler as AgentCreateHook;
-      if (name === "agent.session_open") open = handler as SessionOpenHook;
+    addHook: vi.fn((name: string, handler: unknown) => {
+      if (name === "agent.create.before") create = handler as AgentCreateHook;
+      if (name === "agent.open.before") open = handler as SessionOpenHook;
       return () => {};
     }),
-    on: vi.fn(),
   } as never);
   if (!create || !open) throw new Error("the agent hooks were not registered");
   return { create, open };

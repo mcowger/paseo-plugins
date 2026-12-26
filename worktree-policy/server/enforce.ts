@@ -15,6 +15,8 @@ export function enforcePolicy(
   request: CreateRequest,
 ): CreateRequest {
   const { source } = request;
+  // A managed directory belongs to no project, so no project policy applies to it.
+  if (source.kind === "managed_directory") return request;
   const path = source.kind === "directory" ? source.path : source.cwd;
   const project = projects.find((candidate) =>
     source.projectId === undefined

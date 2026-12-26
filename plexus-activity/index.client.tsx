@@ -1,4 +1,5 @@
-import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { ActivityPanel } from "./client/panel";
 import { PlexusSettingsScreen } from "./client/settings-screen";
 
@@ -7,12 +8,12 @@ import { PlexusSettingsScreen } from "./client/settings-screen";
  *
  * Three entry points, because they cover different host layouts:
  * - a workspace/Explorer **panel** — the desktop tab or right-hand dock;
- * - a **surface** plus **sidebar item** — a full-screen view in the sidebar, which is the one entry
+ * - a **screen** plus **sidebar item** — a full-screen view in the sidebar, which is the one entry
  *   point that exists on compact/mobile layouts (the compact tab switcher offers only new agent and
  *   new terminal, and the compact Explorer overlay has no panel launcher);
  * - **command centre** items for the palette.
  *
- * `openSettings` is captured here because surfaces and panels receive no client context.
+ * `openSettings` is captured here because screens and panels receive no client context.
  */
 export default function contribute(client: PluginClientContext) {
   const openSettings = (screenId: string) => client.openSettings(screenId);
@@ -21,22 +22,33 @@ export default function contribute(client: PluginClientContext) {
     id: "activity",
     title: "Plexus activity",
     icon: "Activity",
-    context: "workspace",
     locations: ["workspace", "explorer"],
     Component: function PlexusActivityPanel(props) {
       return <ActivityPanel {...props} openSettings={openSettings} />;
     },
   });
 
-  client.addSurface("activity", function PlexusActivitySurface(props: PluginSurfaceProps) {
-    return <ActivityPanel {...props} openSettings={openSettings} />;
-  });
-
-  client.addSidebarItem({
+  client.addScreen({
     id: "activity",
     title: "Plexus activity",
-    icon: "Activity",
-    surface: "activity",
+    Component: function PlexusActivityScreen(props) {
+      return <ActivityPanel {...props} openSettings={openSettings} />;
+    },
+  });
+
+  client.addSidebarHeaderItem({
+    id: "activity",
+    title: "Plexus activity",
+    Component: function PlexusActivitySidebarItem({ openScreen, currentScreen }) {
+      return (
+        <SidebarRow
+          icon="Activity"
+          label="Plexus activity"
+          active={currentScreen?.screenId === "activity"}
+          onPress={() => openScreen({ screenId: "activity" })}
+        />
+      );
+    },
   });
 
   client.addSettingsScreen({
@@ -52,8 +64,8 @@ export default function contribute(client: PluginClientContext) {
     icon: "Activity",
     keywords: ["plexus", "activity", "requests", "logs", "usage"],
     context: "workspace",
-    onSelect({ openPanel }) {
-      openPanel("activity");
+    onSelect({ workspaceLayout }) {
+      workspaceLayout.open({ panelId: "activity" });
     },
   });
 
@@ -63,8 +75,8 @@ export default function contribute(client: PluginClientContext) {
     icon: "Activity",
     keywords: ["plexus", "activity", "requests", "logs", "usage", "explorer", "dock"],
     context: "workspace",
-    onSelect({ openPanel }) {
-      openPanel("activity", { location: "explorer" });
+    onSelect({ workspaceLayout }) {
+      workspaceLayout.open({ panelId: "activity" }, { placement: { type: "explorer" } });
     },
   });
 

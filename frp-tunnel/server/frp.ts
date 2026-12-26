@@ -120,7 +120,7 @@ async function resolveSlug(
   const workspace = await paseo.workspaces.ref(service.workspaceId).refresh();
   if (!workspace) throw new Error(`Workspace ${service.workspaceId} was not found.`);
   return renderSubdomain(settings.subdomainTemplate, {
-    project: workspace.projectDisplayName,
+    project: workspace.projectDisplayName ?? "",
     branch: workspace.gitRuntime?.currentBranch ?? workspace.worktreeSlug ?? "",
     worktree: workspace.worktreeSlug ?? "",
     service: service.scriptName,

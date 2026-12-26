@@ -1,7 +1,7 @@
 import type {
   PluginClientContext,
   PluginCommandCenterItemContribution,
-  PluginSidebarContribution,
+  PluginSidebarItemContribution,
   PluginWorkspacePanelContribution,
 } from "@getpaseo/plugin/client";
 import { describe, expect, test, vi } from "vitest";
@@ -15,14 +15,14 @@ import contributeClient from "../index.client";
 
 /**
  * The mobile entry point depends entirely on these registrations: a workspace panel is invisible to the
- * compact tab switcher, so the sidebar item plus its surface is what makes the view reachable on a phone.
+ * compact tab switcher, so the sidebar item plus its screen is what makes the view reachable on a phone.
  */
 describe("index.client registrations", () => {
   function register() {
     const workspacePanels: PluginWorkspacePanelContribution[] = [];
-    const sidebarItems: PluginSidebarContribution[] = [];
+    const sidebarItems: PluginSidebarItemContribution[] = [];
     const commandItems: PluginCommandCenterItemContribution[] = [];
-    const surfaces: string[] = [];
+    const screens: string[] = [];
     const settingsScreens: string[] = [];
 
     const client = {
@@ -30,11 +30,11 @@ describe("index.client registrations", () => {
         settingsScreens.push(contribution.id);
         return () => {};
       }),
-      addSurface: vi.fn((id: string) => {
-        surfaces.push(id);
+      addScreen: vi.fn((contribution: { id: string }) => {
+        screens.push(contribution.id);
         return () => {};
       }),
-      addSidebarItem: vi.fn((contribution: PluginSidebarContribution) => {
+      addSidebarHeaderItem: vi.fn((contribution: PluginSidebarItemContribution) => {
         sidebarItems.push(contribution);
         return () => {};
       }),
@@ -47,7 +47,6 @@ describe("index.client registrations", () => {
         return () => {};
       }),
       openSettings: vi.fn(),
-      openPanel: vi.fn(),
     } as unknown as PluginClientContext;
 
     const cleanup = contributeClient(client);
@@ -57,7 +56,7 @@ describe("index.client registrations", () => {
       workspacePanels,
       sidebarItems,
       commandItems,
-      surfaces,
+      screens,
       settingsScreens,
     };
   }
@@ -67,17 +66,14 @@ describe("index.client registrations", () => {
     expect(workspacePanels).toHaveLength(1);
     expect(workspacePanels[0]).toMatchObject({
       id: "activity",
-      context: "workspace",
       locations: ["workspace", "explorer"],
     });
   });
 
-  test("registers a sidebar-reachable surface for compact layouts", () => {
-    const { sidebarItems, surfaces } = register();
-    expect(surfaces).toEqual(["activity"]);
-    expect(sidebarItems).toEqual([
-      { id: "activity", title: "Plexus activity", icon: "Activity", surface: "activity" },
-    ]);
+  test("registers a sidebar-reachable screen for compact layouts", () => {
+    const { sidebarItems, screens } = register();
+    expect(screens).toEqual(["activity"]);
+    expect(sidebarItems.map((item) => item.id)).toEqual(["activity"]);
   });
 
   test("registers the settings screen", () => {

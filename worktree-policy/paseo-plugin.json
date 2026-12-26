@@ -2,5 +2,5 @@
   "id": "worktree-policy",
   "name": "Worktree Policy",
   "description": "Per-project worktree defaults and requirements for new workspaces.",
-  "requirements": { "paseo": ">=0.17.5" }
+  "requirements": { "paseo": ">=0.22.4" }
 }

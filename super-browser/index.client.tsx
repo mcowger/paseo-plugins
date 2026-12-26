@@ -17,8 +17,8 @@ export default function contribute(client: PluginClientContext) {
     icon: "PanelsTopLeft",
     keywords: ["browser", "shared", "remote"],
     context: "workspace",
-    onSelect({ openPanel }) {
-      openPanel("super-browser");
+    onSelect({ workspaceLayout }) {
+      workspaceLayout.open({ panelId: "super-browser" });
     },
   });
 

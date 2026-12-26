@@ -99,6 +99,8 @@ function createSessionsPopover(client: PluginClientContext) {
             compact={layout.compact}
             onPress={() => {
               close();
+              // Deprecated, but the only way to open a panel *and* switch workspaces from a
+              // popover: SDK 0.22.4 popovers get no `navigation`.
               client.openPanel(PANEL_ID, { workspaceId });
             }}
           />

@@ -81,7 +81,7 @@ export interface NewAgent {
 
 export interface WorkspaceRef {
   id: string;
-  projectId: string;
+  projectId: string | null;
   workspaceDirectory?: string | undefined;
 }
 
@@ -161,7 +161,8 @@ export async function agentGetsBrowser(
   try {
     return workspacesForDirectory(agent.cwd, await listWorkspaces()).some(
       (workspace) =>
-        access.workspaces.includes(workspace.id) || access.projects.includes(workspace.projectId),
+        access.workspaces.includes(workspace.id) ||
+        (workspace.projectId !== null && access.projects.includes(workspace.projectId)),
     );
   } catch {
     return false;

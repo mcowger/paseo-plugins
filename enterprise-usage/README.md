@@ -14,7 +14,7 @@ Choose hosts and individual accounts under **Hosts and accounts** in the sliders
 paseo plugin install ~/workspace/paseo-plugins/enterprise-usage
 ```
 
-The plugin runs on each Paseo daemon host whose accounts you want to see. Install this plugin version on every source host, and enable Paseo usage reporting there. Connect those hosts in the app, then select them in the sliders panel. For Claude, sign in to Anthropic in OMP, log in to Claude Code with OAuth (`claude auth login`), or both; for Codex, sign in to OpenAI Codex in OMP. The `omp` executable must be on that daemon's PATH. The Codex meter can display used or remaining usage. Both the Paseo app and source daemons require 0.18.1 or later.
+The plugin runs on each Paseo daemon host whose accounts you want to see. Install this plugin version on every source host, and enable Paseo usage reporting there. Connect those hosts in the app, then select them in the sliders panel. For Claude, sign in to Anthropic in OMP, log in to Claude Code with OAuth (`claude auth login`), or both; for Codex, sign in to OpenAI Codex in OMP. The `omp` executable must be on that daemon's PATH. The Codex meter can display used or remaining usage. Both the Paseo app and source daemons require 0.22.4 or later.
 
 Set `OPENROUTER_API_KEY` in the daemon's environment for OpenRouter. A management key is not required. Without the key the OpenRouter meter is hidden; failures show **Unavailable**, or **Stale** with the last successful values. Missing spend or limit fields are never treated as zero. If no monthly limit is reported, the quota bar remains unscaled and the summary uses a dash rather than assuming a budget.
 

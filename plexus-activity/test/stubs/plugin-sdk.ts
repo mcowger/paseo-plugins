@@ -53,10 +53,6 @@ export function useToast(): { show(): void; error(): void } {
   return { show: () => {}, error: () => {} };
 }
 
-export function useRevealedText(text: string): string {
-  return text;
-}
-
 export function copyText(): Promise<void> {
   return Promise.resolve();
 }
@@ -68,7 +64,7 @@ export const Pressable = null;
 
 export const SettingsAction = null;
 export const SettingsCard = null;
-export const SettingsGroup = null;
+export const SidebarRow = null;
 export const SettingsInput = null;
 export const SettingsRow = null;
 export const SettingsSection = null;
