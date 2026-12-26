@@ -2,7 +2,7 @@ import type { UsageFeed } from "./turn-usage";
 
 /**
  * 0.8.0：给「按请求」计 Token 的 Agent（Codex 系）开的 Agent 列表订阅，在 daemon 里，不经 relay、不到手机。
- * Paseo 只在插件自己的 API 实例订阅过 Agent 列表时才把 agent_update 推给它（client/agent-feed.ts 有同样的说明）；
+ * Paseo 只在插件自己的 API 实例订阅过 Agent 列表时才把 agent_update 推给它（订阅本身即开启推送）；
  * 每次用量变化（Codex 每次请求结束）都推一次完整记录，server/turn-usage.ts 逐次累加。
  *
  * - 只在有「按请求」的轮次在跑时打开（引用计数），最后一个结束 30 秒后关掉；只订运行中、启动中的 Agent，快照只要 1 条。

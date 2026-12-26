@@ -101,37 +101,6 @@ function useLatestTaskUpdateTimestamp(agentId: string, timestamp: Date, isTaskUp
   return isTaskUpdate ? Math.max(latestTimestamp, itemTime) : latestTimestamp;
 }
 
-/**
- * Whether a row is the live tail: the newest activity row, still being produced, on
- * the native inverted timeline. Paseo's inverted stream skips the inter-row gap on
- * that row (the gap lands above the row before it), so only it needs the plugin to
- * supply its own top spacing. Comparing against both activity stores keeps parallel
- * (or background) rows from claiming the tail while a newer row exists; the web
- * timeline is not inverted and already receives the host's gap.
- */
-function useIsLiveTail(
-  agentId: string,
-  timestamp: Date,
-  active: boolean,
-  platform: PluginTimelineItemProps["layout"]["platform"],
-): boolean {
-  const reasoningLatest = useSyncExternalStore(
-    latestReasoning.subscribe,
-    () => latestReasoning.get(agentId),
-    () => 0,
-  );
-  const toolCallLatest = useSyncExternalStore(
-    latestToolCall.subscribe,
-    () => latestToolCall.get(agentId),
-    () => 0,
-  );
-  return (
-    active &&
-    platform !== "web" &&
-    timestamp.getTime() >= Math.max(reasoningLatest, toolCallLatest)
-  );
-}
-
 function useExpansionMode(target: ExpansionTarget): ExpansionMode {
   const settings = useSettings(activitySettings);
   if (settings.status === "ready") return settings.values.expansion[target] ?? DEFAULT_EXPANSION[target];
@@ -436,7 +405,6 @@ export function ColorfulReasoning({
   const thinkTime = timingText(timing, isStreaming, liveNow, timeSettings.status === "ready" && timeSettings.values.wholeSeconds);
   const stamp = endedStamp(timestamp, timeSettings.status === "ready" && timeSettings.values.foldTime, isStreaming);
   const isLatest = useIsLatestReasoning(agentId, timestamp, isStreaming);
-  const isLiveTail = useIsLiveTail(agentId, timestamp, isStreaming, layout.platform);
   // 0.6.0 (grok-B2): the question of this turn, when this row opens the newest stretch of activity.
   const pin = usePromptPin(agentId, { key: isStreaming ? undefined : item.data.fold });
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
@@ -444,7 +412,7 @@ export function ColorfulReasoning({
   const [hovered, setHovered] = useState(false);
   const strength = useStrength();
   // 「淡出强度」：已完成的思考行退后；流式、展开、悬停/聚焦与本轮末行保持原样。
-  const quiet = strength !== "full" && !isStreaming && !expanded && !isLiveTail && !hovered;
+  const quiet = strength !== "full" && !isStreaming && !expanded && !hovered;
   const tokenCount = useReasoningTokens(item.data.text);
   const meta = useMemo(
     () => formatReasoningMeta(splitReasoningSteps(item.data.text).length, tokenCount),
@@ -458,7 +426,7 @@ export function ColorfulReasoning({
   // off the brain tile stands for the word (a row without steps/tokens keeps it).
   const hideTitle = vividPalette && !isStreaming && !(timeSettings.status === "ready" ? timeSettings.values.toolLabels : true) && Boolean(meta);
   return (
-    <View ref={rootRef} {...pmonoViewEscape} style={[styles.card, isLiveTail ? styles.cardTail : null, quiet ? { opacity: STRENGTH_OPACITY[strength] } : null]}>
+    <View ref={rootRef} {...pmonoViewEscape} style={[styles.card, quiet ? { opacity: STRENGTH_OPACITY[strength] } : null]}>
       {pin ? <PinnedPrompt agentId={agentId} pin={pin} theme={theme} mode={palette.mode} metrics={metrics} /> : null}
       <ActivityHeader
         icon="Sparkles"
@@ -521,7 +489,6 @@ export function ColorfulToolCall({
   const durationText = item.data.notice || item.data.pi ? null : timingText(timing, isRunning, liveNow, wholeSeconds);
   const stamp = endedStamp(timestamp, displayValues?.foldTime ?? false, isRunning);
   const isLatest = useIsLatestToolCall(agentId, timestamp, isRunning);
-  const isLiveTail = useIsLiveTail(agentId, timestamp, isRunning, layout.platform);
   // 0.6.0 (grok-B2): the question of this turn, when this row opens the newest stretch of activity.
   const pin = usePromptPin(agentId, { key: item.data.fold, part: item.data.part });
   const detail = asToolCallDetail(item.data.detail);
@@ -565,7 +532,7 @@ export function ColorfulToolCall({
   const strength = useStrength();
   // 「淡出强度」：已完成的工具行退后（失败行同样淡出、保留红色状态）；运行中、等待批准、提问、展开、悬停/聚焦与本轮末行保持原样。
   // 没有正文的行（expandable=false）不淡：disabled Pressable 上 hover/focus 不触发，淡了就没有恢复全强度的途径。
-  const quiet = strength !== "full" && expandable && !isRunning && !expanded && !isLiveTail && !hovered;
+  const quiet = strength !== "full" && expandable && !isRunning && !expanded && !hovered;
   const toggle = useCallback(() => {
     if (isTaskUpdate) {
       setTaskUpdateOverride({ expanded: !expanded, latestTimestamp: latestTaskUpdateTimestamp });
@@ -627,7 +594,7 @@ export function ColorfulToolCall({
       <CommandTokens text={headerSummary} theme={theme} />
     ) : null;
   return (
-    <View ref={rootRef} {...pmonoViewEscape} style={[styles.card, isLiveTail ? styles.cardTail : null, quiet ? { opacity: STRENGTH_OPACITY[strength] } : null]}>
+    <View ref={rootRef} {...pmonoViewEscape} style={[styles.card, quiet ? { opacity: STRENGTH_OPACITY[strength] } : null]}>
       {pin ? <PinnedPrompt agentId={agentId} pin={pin} theme={theme} mode={palette.mode} metrics={metrics} /> : null}
       <ActivityHeader
         icon={item.data.presentation.icon}

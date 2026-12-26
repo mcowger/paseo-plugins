@@ -19,7 +19,7 @@ import { activitySettings, DEFAULT_PIN_PROMPT } from "../shared/settings";
 import { CopyButton } from "./copy-button";
 import type { DensityMetrics } from "./density";
 import { foldRuntime } from "./fold-runtime";
-import { aria, hue, isDarkTheme, toneColor, withAlpha } from "./kit";
+import { aria, hue, toneColor, withAlpha } from "./kit";
 import { Enter } from "./motion";
 
 /**
@@ -117,7 +117,7 @@ function usePromptText(agentId: string, pin: PromptPin): Answer | null {
 }
 
 function pinColors(theme: Theme, mode: string): { mark: string; text: string; ground: string; line: string } {
-  const dark = isDarkTheme(theme);
+  const dark = theme.appearance === "dark";
   if (mode === "soft") {
     const muted = theme.colors.foregroundMuted;
     return { mark: muted, text: muted, ground: theme.colors.surface1, line: withAlpha(muted.startsWith("#") ? muted : "#888888", 0.6) };
@@ -164,9 +164,9 @@ export function PinnedPromptView({ title, text: raw, truncated, theme, mode, met
     const lineHeight = metrics.lineHeight + 3;
     return {
       strip: {
-        // First thing in the row, which pulls itself up by its negative top margin into the gap above it (a native list
+        // First thing in the row, whose top margin is half the gap between rows (a native list
         // cell clips there): start below that.
-        marginTop: 2 - metrics.marginTop,
+        marginTop: 2,
         marginBottom: 4,
         borderRadius: 10,
         borderLeftWidth: 3,
@@ -189,7 +189,7 @@ export function PinnedPromptView({ title, text: raw, truncated, theme, mode, met
         copyText: { color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 15 } satisfies TextStyle,
       },
     };
-  }, [colors, metrics.lineHeight, metrics.marginTop, theme]);
+  }, [colors, metrics.lineHeight, theme]);
   const onLayout = useCallback((event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width), []);
   const toggle = useCallback(() => setExpanded((value) => !value), []);
   const text = raw.trim();

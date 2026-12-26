@@ -10,7 +10,7 @@
     "assets/screenshot-settings-dark.png"
   ],
   "requirements": {
-    "paseo": ">=0.17.5"
+    "paseo": ">=0.22.5-nightly.20261225.1"
   },
   "build": [
     [

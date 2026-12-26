@@ -45,7 +45,6 @@ export function contrast(a: string, b: string): number {
   const x = luminance(a), y = luminance(b);
   return x === null || y === null ? 21 : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
-export const isDarkTheme = (theme: PluginTheme) => contrast(theme.colors.surface0, "#ffffff") > contrast(theme.colors.surface0, "#000000");
 /** `#rrggbb` + alpha → `#rrggbbaa`; other formats are returned unchanged. */
 export function withAlpha(color: string, alpha: number): string {
   return /^#[0-9a-f]{6}$/i.test(color) ? `${color}${Math.round(Math.min(1, Math.max(0, alpha)) * 255).toString(16).padStart(2, "0")}` : color;
@@ -69,7 +68,7 @@ const palette: Record<Hue, readonly [lightSolid: string, lightText: string, dark
   indigo: ["#6366F1", "#4F46E5", "#818CF8", "#818CF8"], gray: ["#71717A", "#52525B", "#A1A1AA", "#D4D4D8"],
 };
 export function hue(theme: PluginTheme, name: Hue, use: "solid" | "text" | "soft" | "line" = "solid"): string {
-  const [lightSolid, lightText, darkSolid, darkText] = palette[name], dark = isDarkTheme(theme), solid = dark ? darkSolid : lightSolid;
+  const [lightSolid, lightText, darkSolid, darkText] = palette[name], dark = theme.appearance === "dark", solid = dark ? darkSolid : lightSolid;
   return use === "text" ? dark ? darkText : lightText : use === "soft" ? withAlpha(solid, dark ? 0.22 : 0.13) : use === "line" ? withAlpha(solid, dark ? 0.55 : 0.4) : solid;
 }
 /**
@@ -87,7 +86,7 @@ export function gradient(theme: PluginTheme, stops: readonly (Hue | string)[], o
 }
 /** Soft coloured glow around a mark or card (dark themes glow more). */
 export function glow(theme: PluginTheme, color: string, radius = 14): ViewStyle {
-  return { boxShadow: `0px 0px ${radius}px ${withAlpha(color, isDarkTheme(theme) ? 0.45 : 0.3)}` } as ViewStyle;
+  return { boxShadow: `0px 0px ${radius}px ${withAlpha(color, theme.appearance === "dark" ? 0.45 : 0.3)}` } as ViewStyle;
 }
 // Red and amber stay reserved for failures and warnings, so a project never looks like an alarm.
 const nameHues: readonly Hue[] = ["blue", "violet", "pink", "teal", "indigo", "orange", "cyan", "green"];

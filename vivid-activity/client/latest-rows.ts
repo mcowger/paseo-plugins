@@ -1,7 +1,7 @@
 import { FOLD_MEMORY, trimOldest } from "./fold-runtime";
 
 /**
- * 0.5.0：每个 Agent 最新一条思考行、工具行、任务更新的时间（「只展开最新」和原生端行距用），每个 Agent 记一个数字。
+ * 0.5.0：每个 Agent 最新一条思考行、工具行、任务更新的时间（「只展开最新」用），每个 Agent 记一个数字。
  * 以前只增不减；现在和其他按 Agent 的记忆一样：折叠运行时忘掉一个 Agent（它的行离开屏幕 10 分钟）时一起丢掉，
  * 总数超过 FOLD_MEMORY.latestAgents 时丢掉较旧的一半。
  */

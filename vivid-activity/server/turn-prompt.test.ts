@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { MAX_PROMPT_CHARS } from "../shared/prompt-pin";
-import { handleTurnPrompt, PROMPT_DEADLINE_MS, PROMPT_SCAN_PAGES } from "./turn-prompt";
+import { handleTurnPrompt, PROMPT_DEADLINE_MS } from "./turn-prompt";
 
 type Entry = { seqStart: number; seqEnd: number; turnId?: string; item: Record<string, unknown> };
 type Cursor = { epoch: string; seq: number };
@@ -29,7 +29,11 @@ function timeline(entries: Entry[], epoch = "e1") {
     const subset = before.slice(Math.max(0, before.length - options.limit));
     return page(subset, before.length > subset.length);
   };
-  const context = { paseo: { agents: { ref: () => ({ timeline: { refetch } }) } } } as unknown as PluginHandlerContext;
+  const listPrompts = async () => ({
+    epoch,
+    prompts: entries.filter((entry) => entry.item.type === "user_message").map((entry) => ({ seq: entry.seqStart, timestamp: "2026-10-12T00:00:00.000Z", preview: String(entry.item.text).slice(0, 120) })),
+  });
+  const context = { paseo: { agents: { ref: () => ({ timeline: { refetch, listPrompts } }) } } } as unknown as PluginHandlerContext;
   return { context, calls };
 }
 
@@ -49,27 +53,21 @@ describe("turn-prompt RPC (grok-B2)", () => {
     const { context, calls } = timeline([user(1, "第一问", "t1"), tool(2), said(4), user(5, "第二问", "t2"), tool(6)]);
     const out = await handleTurnPrompt({ agentId: "a1", at: { epoch: "e1", seq: 4 } }, context);
     expect(out).toMatchObject({ status: "ok", text: "第二问", seq: 5 });
-    expect(calls.map((call) => call.direction)).toEqual(["before", "tail"]);
+    expect(calls.map((call) => call.direction)).toEqual(["before", "before"]);
   });
 
-  it("pages back for a question older than the newest page, and stops after PROMPT_SCAN_PAGES pages", async () => {
-    const busy = [user(1, "很早以前的问题", "t1")];
+  it("finds the newest question however far back it is, with one bounded read for its full text", async () => {
+    const busy = [user(1, "很早以前的问题".repeat(40), "t1")];
     for (let seq = 2; seq < 2 + 450; seq++) busy.push(said(seq));
-    const near = timeline(busy);
-    const found = await handleTurnPrompt({ agentId: "a1", at: null }, near.context);
-    expect(found).toMatchObject({ status: "ok", text: "很早以前的问题", seq: 1, turnId: "t1" });
-    expect(near.calls.map((call) => [call.direction, call.cursor?.seq ?? null])).toEqual([["tail", null], ["before", 252], ["before", 52]]);
-
-    const long = [user(1, "太早了")];
-    for (let seq = 2; seq < 2 + 200 * PROMPT_SCAN_PAGES; seq++) long.push(said(seq));
-    const far = timeline(long);
-    expect(await handleTurnPrompt({ agentId: "a1", at: null }, far.context)).toEqual({ status: "none", text: "", seq: null, turnId: null, truncated: false });
-    expect(far.calls).toHaveLength(PROMPT_SCAN_PAGES);
+    const { context, calls } = timeline(busy);
+    const found = await handleTurnPrompt({ agentId: "a1", at: null }, context);
+    expect(found).toMatchObject({ status: "ok", text: "很早以前的问题".repeat(40), seq: 1, turnId: "t1" });
+    expect(calls).toEqual([{ direction: "before", cursor: { epoch: "e1", seq: 2 }, limit: 1, projection: "projected" }]);
   });
 
   it("answers none for a history without questions, unavailable when the daemon cannot read it", async () => {
     expect((await handleTurnPrompt({ agentId: "a1", at: null }, timeline([said(1), tool(2)]).context)).status).toBe("none");
-    const failing = { paseo: { agents: { ref: () => ({ timeline: { refetch: async () => ({ entries: [], error: "agent not found" }) } }) } } } as unknown as PluginHandlerContext;
+    const failing = { paseo: { agents: { ref: () => ({ timeline: { listPrompts: async () => { throw new Error("agent not found"); } } }) } } } as unknown as PluginHandlerContext;
     expect((await handleTurnPrompt({ agentId: "a1", at: null }, failing)).status).toBe("unavailable");
     const throwing = { paseo: { agents: { ref: () => ({ timeline: { refetch: async () => { throw new Error("closed"); } } }) } } } as unknown as PluginHandlerContext;
     expect((await handleTurnPrompt({ agentId: "a1", at: { epoch: "e1", seq: 1 } }, throwing)).status).toBe("unavailable");
@@ -82,15 +80,12 @@ describe("turn-prompt RPC (grok-B2)", () => {
     const started = Date.now();
     expect(await handleTurnPrompt({ agentId: "a1", at: { epoch: "e1", seq: 3 } }, stuck, 40)).toEqual({ status: "unavailable", text: "", seq: null, turnId: null, truncated: false });
     expect(Date.now() - started).toBeLessThan(1_000);
-    // A slow one: no page is asked for once the deadline has passed.
-    const busy = [user(1, "很早以前的问题")];
-    for (let seq = 2; seq < 2 + 200 * PROMPT_SCAN_PAGES; seq++) busy.push(said(seq));
-    const { context, calls } = timeline(busy);
-    const refetch = context.paseo.agents.ref("a1").timeline.refetch;
-    const slow = { paseo: { agents: { ref: () => ({ timeline: { refetch: async (options: Options) => (await new Promise((done) => setTimeout(done, 30)), refetch(options as never)) } }) } } } as unknown as PluginHandlerContext;
-    expect((await handleTurnPrompt({ agentId: "a1", at: null }, slow, 45)).status).toBe("unavailable");
-    await new Promise((done) => setTimeout(done, 120));
-    expect(calls.length).toBeLessThanOrEqual(2);
+    // A slow one: the full text is not asked for once the deadline has passed.
+    const refetch = vi.fn();
+    const slow = { paseo: { agents: { ref: () => ({ timeline: { refetch, listPrompts: () => new Promise((done) => setTimeout(() => done({ epoch: "e1", prompts: [{ seq: 1 }] }), 60)) } }) } } } as unknown as PluginHandlerContext;
+    expect((await handleTurnPrompt({ agentId: "a1", at: null }, slow, 20)).status).toBe("unavailable");
+    await new Promise((done) => setTimeout(done, 80));
+    expect(refetch).not.toHaveBeenCalled();
   });
 
   it("sends at most MAX_PROMPT_CHARS characters and says when it cut", async () => {

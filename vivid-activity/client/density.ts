@@ -4,7 +4,7 @@ import type { StepStatus } from "../shared/fold";
 import { activitySettings, DEFAULT_DENSITY, type Density } from "../shared/settings";
 import { foldRuntime } from "./fold-runtime";
 
-export { densityMetrics, STREAM_ROW_GAP, type DensityMetrics } from "../shared/density";
+export { densityMetrics, type DensityMetrics } from "../shared/density";
 
 export function useDensity(): Density {
   const settings = useSettings(activitySettings);

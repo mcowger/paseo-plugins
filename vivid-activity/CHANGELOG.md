@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Require Paseo 0.17.5 or later (so 0.17.5 apps load it); the SDK is pinned to 0.17.5.
+- Require a Paseo nightly newer than 0.22.5-nightly.20261224.1, or Paseo later than 0.22.5.
+- Work rows are closer together: 2px apart in compact density and 4px in standard, now that Paseo stacks plugin work rows without a gap.
+- Provider subagent progress, pending approvals, light/dark colors and the pinned prompt use Paseo's plugin APIs directly; a wait row now shows subagents that started before it was on screen.
+- A provider switch ends a folded segment as soon as it arrives.
 - Show an OMP tool call's intent (Paseo 0.18.1 `metadata.intent`) in place of the row header's command, file or summary, controlled by a setting that is on by default.
 - Show OMP Advisor notes as severity-colored messages, with a dedicated expansion setting (newest only by default).
 - Each Advisor note has an "Ask agent" button that quotes the note into the agent's message composer (after any draft) and focuses it, so you can edit before sending.

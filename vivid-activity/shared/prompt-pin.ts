@@ -130,8 +130,8 @@ export const MAX_PROMPT_CHARS = 20_000;
 const cursorSchema = z.object({ epoch: z.string().min(1).max(200), seq: z.number().int().nonnegative() });
 
 /**
- * The text of the question to pin. With `at`, the user message at that position; without, the newest user message within
- * the last PROMPT_SCAN_PAGES pages of the timeline. Read in the daemon by the plugin server; only the text crosses the relay.
+ * The text of the question to pin. With `at`, the user message at that position; without, the newest user message of the
+ * whole timeline. Read in the daemon by the plugin server; only the text crosses the relay.
  */
 export const turnPromptRpc = defineRpc({
   name: "turn-prompt",

@@ -17,7 +17,7 @@ import { usePalette, useStrength } from "./activity";
 import { STRENGTH_OPACITY } from "../shared/settings";
 import { densityMetrics, useDensity, useFoldRow } from "./density";
 import { foldRuntime } from "./fold-runtime";
-import { aria, compactNumber, hue, isDarkTheme, withAlpha, type Hue } from "./kit";
+import { aria, compactNumber, hue, withAlpha, type Hue } from "./kit";
 import { Breathe, Flash, Pop, useChangeCount } from "./motion";
 import { PinnedPrompt, usePromptPin } from "./prompt-pin";
 import { finishedToolItem } from "./transform";
@@ -52,7 +52,7 @@ function FoldTile({ theme, tone, size, pulse }: { theme: Theme; tone: "green" | 
         borderRadius: 6,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: withAlpha(color.startsWith("#") ? color : "#888888", isDarkTheme(theme) ? 0.2 : 0.13),
+        backgroundColor: withAlpha(color.startsWith("#") ? color : "#888888", theme.appearance === "dark" ? 0.2 : 0.13),
       }}
     >
       <Icon name="Layers" size={Math.round(size * 0.62)} color={color} />
@@ -188,7 +188,7 @@ export function FoldRow({ agentId, item, theme, layout, timestamp }: PluginTimel
     borderRadius: 8,
     overflow: "hidden",
     // Expanded: a faint band marks the header of the rows below it.
-    backgroundColor: data.expanded ? withAlpha(hue(theme, done ? (status === "failed" ? "red" : "green") : "blue"), isDarkTheme(theme) ? 0.1 : 0.07) : "transparent",
+    backgroundColor: data.expanded ? withAlpha(hue(theme, done ? (status === "failed" ? "red" : "green") : "blue"), theme.appearance === "dark" ? 0.1 : 0.07) : "transparent",
   };
   const label = foldAccessibilityLabel(data);
   // The tokens line and the change list line up with the title, after the tile.

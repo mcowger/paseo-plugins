@@ -321,4 +321,4 @@ export function observeBoundary(input?: { item: { type: string; messageId?: stri
 }
 
 /** Item types Paseo 0.11.1 lets a transformer watch besides ours (it rejects "notification" and "plugin"; 0.13 accepts "notification", see index.client.tsx). */
-export const BOUNDARY_ITEM_TYPES = ["assistant_message", "user_message", "todo", "error", "compaction"] as const;
+export const BOUNDARY_ITEM_TYPES = ["assistant_message", "user_message", "todo", "error", "compaction", "provider_switch"] as const;

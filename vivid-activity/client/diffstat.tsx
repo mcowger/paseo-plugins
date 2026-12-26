@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { View } from "react-native";
 import { diffBlocks } from "../shared/diffstat";
-import { hue, isDarkTheme, withAlpha } from "./kit";
+import { hue, withAlpha } from "./kit";
 
 /** An icon in a box of its own: web squeezes an svg next to long text otherwise. */
 export function Glyph({ name, color, size = 12 }: { name: string; color: string; size?: number }) {
@@ -14,7 +14,7 @@ export function Glyph({ name, color, size = 12 }: { name: string; color: string;
 export function DiffBlocks({ theme, added, removed, size = 7 }: { theme: PluginTheme; added: number; removed: number; size?: number }) {
   const blocks = useMemo(() => diffBlocks(added, removed), [added, removed]);
   const muted = theme.colors.foregroundMuted;
-  const rest = withAlpha(muted.startsWith("#") ? muted : "#888888", isDarkTheme(theme) ? 0.32 : 0.26);
+  const rest = withAlpha(muted.startsWith("#") ? muted : "#888888", theme.appearance === "dark" ? 0.32 : 0.26);
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", gap: 1.5, flexShrink: 0 }}>
       {blocks.map((block, index) => (

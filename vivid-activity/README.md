@@ -92,7 +92,7 @@ The Vivid Activity settings page offers:
 | Language | follow system (default), English, Simplified Chinese, custom languages |
 | Takeover | all rows (default), thinking rows only, off |
 | Fold finished steps | on (default), off |
-| Row density | compact (default, 4 px between rows), standard (10 px) |
+| Row density | compact (default, 2 px between rows), standard (4 px) |
 | Strength | full (default, no fading), 65%, 45%, 30% — how far finished rows sit back until you hover, focus or expand them |
 | Timestamps | turn end and activity update times, independently off by default |
 | Pin this turn's question | on (default), off |
@@ -204,7 +204,7 @@ plugins that redraw the same rows.
 
 ## Install
 
-Requires Paseo 0.18.1 or later. Git installs run the manifest's preparation step,
+Requires a Paseo nightly newer than 0.22.5-nightly.20261224.1, or Paseo later than 0.22.5. Git installs run the manifest's preparation step,
 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`, which installs the two runtime packages from the lockfile:
 `@getpaseo/protocol` (types and a tool name helper the bundle imports) and `prismjs`.
 

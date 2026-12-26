@@ -10,7 +10,7 @@ import { looks, type LookKey } from "../shared/vivid-model";
 import type { ActivityPalette } from "../shared/presentation";
 import { buildActivityStyles, type ActivityStyles } from "./activity-styles";
 import { DiffBlock, ReasoningMarkdown } from "./activity-details";
-import { hue, isDarkTheme, vividSyntaxColors, withAlpha } from "./kit";
+import { hue, vividSyntaxColors, withAlpha } from "./kit";
 import { emphasizeShellHead, highlightCodeSync, type HighlightToken } from "./highlight";
 import type { SettingsActions } from "./settings";
 import { typesetStyle, useTypography } from "./typography";
@@ -61,7 +61,7 @@ function Tile({ theme, look, size }: { theme: PluginTheme; look: LookKey; size: 
   const meta = looks[look];
   const color = meta.hue === "gray" ? theme.colors.foregroundMuted : hue(theme, meta.hue);
   return (
-    <View style={{ width: size, height: size, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(color.startsWith("#") ? color : "#888888", isDarkTheme(theme) ? 0.2 : 0.13) }}>
+    <View style={{ width: size, height: size, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(color.startsWith("#") ? color : "#888888", theme.appearance === "dark" ? 0.2 : 0.13) }}>
       <Icon name={meta.icon} size={Math.round(size * 0.62)} color={color} />
     </View>
   );
@@ -203,7 +203,7 @@ function FoldReplica({ theme, styles, values, metrics, failed, type, wrapOutput 
   return card(
     <>
       <View style={styles.headerButton}>
-        <View style={{ width: metrics.tile, height: metrics.tile, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(green, isDarkTheme(theme) ? 0.2 : 0.13) }}>
+        <View style={{ width: metrics.tile, height: metrics.tile, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(green, theme.appearance === "dark" ? 0.2 : 0.13) }}>
           <Icon name="Check" size={Math.round(metrics.tile * 0.62)} color={hue(theme, "green", "text")} />
         </View>
         <RowText style={{ ...styles.title, color: theme.colors.foreground }}>{t("settings.previewFoldTitle")}</RowText>

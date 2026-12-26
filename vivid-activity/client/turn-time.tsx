@@ -30,8 +30,8 @@ export function TurnTimeRow({ item, theme, layout }: PluginTimelineItemProps<Tur
         gap: 5,
         minHeight: metrics.rowMinHeight,
         marginHorizontal: metrics.marginHorizontal,
-        marginTop: metrics.marginTop,
-        marginBottom: metrics.marginBottom,
+        marginTop: metrics.dense ? -6 : -3,
+        marginBottom: metrics.dense ? -6 : -3,
         paddingVertical: metrics.rowPaddingVertical,
       }}
     >

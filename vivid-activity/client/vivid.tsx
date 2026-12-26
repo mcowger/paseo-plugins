@@ -3,7 +3,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo, type ReactNode } from "react";
 import { StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
-import { hue, isDarkTheme, withAlpha, type Hue } from "./kit";
+import { hue, withAlpha, type Hue } from "./kit";
 import { looks, rowLabel, rowMotion, statusLooks, VIVID_CATEGORY_HUES, washAlpha, type LookKey, type RowStatus } from "../shared/vivid-model";
 export { failureText, lookFor, mcpDisplayName, mcpParts, zh, type LookKey, type RowStatus } from "../shared/vivid-model";
 import { Breathe, Flash, Ping, Pop, Spin, Sweep, useChangeCount } from "./motion";
@@ -24,7 +24,7 @@ export function statusColor(theme: PluginTheme, status: RowStatus, use: "solid" 
 
 /** A vivid ActivityPalette for the upstream detail views (diff tints, category icons, status icons). */
 export function resolveVividPalette(theme: PluginTheme): ActivityPalette {
-  const dark = isDarkTheme(theme);
+  const dark = theme.appearance === "dark";
   const soft = (name: Hue) => withAlpha(hue(theme, name), dark ? 0.2 : 0.12);
   // 0.5.0: one table for both, so a category's tint always matches its icon (the sub-agent tint used to be green).
   const categories = Object.entries(VIVID_CATEGORY_HUES) as Array<[keyof typeof VIVID_CATEGORY_HUES, Hue | null]>;
@@ -93,7 +93,7 @@ export function StatusMark({ theme, status, size: requested }: { theme: PluginTh
 export function CategoryTile({ theme, look, size = 20, live = false, icon }: { theme: PluginTheme; look: LookKey; size?: number; live?: boolean; icon?: string }) {
   const meta = looks[look];
   const color = meta.hue === "gray" ? theme.colors.foregroundMuted : hue(theme, meta.hue);
-  const tile = <View style={{ width: size, height: size, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(color.startsWith("#") ? color : "#888888", isDarkTheme(theme) ? 0.2 : 0.13) }}>
+  const tile = <View style={{ width: size, height: size, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(color.startsWith("#") ? color : "#888888", theme.appearance === "dark" ? 0.2 : 0.13) }}>
     <Icon name={icon ?? meta.icon} size={Math.round(size * 0.62)} color={color} />
   </View>;
   return live ? <Breathe>{tile}</Breathe> : tile;
@@ -109,7 +109,7 @@ export function BrandChip({ badge }: { badge: Badge }) {
 /** "+3 −2" in one compact soft pill, each count in its own colour. */
 export function DiffPills({ theme, additions, deletions }: { theme: PluginTheme; additions: number; deletions: number }) {
   const count = (text: string, name: Hue) => <Text style={{ color: hue(theme, name, "text"), fontSize: 10.5, lineHeight: 14, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{text}</Text>;
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: 3, height: 16, paddingHorizontal: 4, borderRadius: 4, flexShrink: 0, backgroundColor: withAlpha(theme.colors.foregroundMuted.startsWith("#") ? theme.colors.foregroundMuted : "#888888", isDarkTheme(theme) ? 0.14 : 0.1) }}>
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 3, height: 16, paddingHorizontal: 4, borderRadius: 4, flexShrink: 0, backgroundColor: withAlpha(theme.colors.foregroundMuted.startsWith("#") ? theme.colors.foregroundMuted : "#888888", theme.appearance === "dark" ? 0.14 : 0.1) }}>
     {additions > 0 ? count(`+${additions}`, "green") : null}
     {deletions > 0 ? count(`−${deletions}`, "red") : null}
   </View>;
@@ -126,7 +126,7 @@ const frameStyles = StyleSheet.create({
  * and a one-off green flash when a row finishes while you watch.
  */
 export function RowFrame({ theme, status, compact, children }: { theme: PluginTheme; status: RowStatus; compact: boolean; children: ReactNode }) {
-  const wash = washAlpha(status, isDarkTheme(theme));
+  const wash = washAlpha(status, theme.appearance === "dark");
   const finishes = useChangeCount(status === "completed" ? "done" : status);
   const motion = rowMotion({ status, statusChanges: 0, finishes, live: false });
   const color = statusColor(theme, status);

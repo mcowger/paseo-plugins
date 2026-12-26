@@ -24,9 +24,6 @@ export function buildActivityStyles(
         marginTop: metrics.marginTop,
         marginBottom: metrics.marginBottom,
       } satisfies ViewStyle,
-      cardTail: {
-        marginTop: metrics.tailMarginTop,
-      } satisfies ViewStyle,
       headerButton: {
         alignItems: "center",
         borderRadius: 2,

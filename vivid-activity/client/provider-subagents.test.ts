@@ -1,58 +1,54 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("react", () => ({ useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot() }));
-import { startProviderSubagents, useProviderSubagents } from "./provider-subagents";
 
-function harness() {
-  let onUpdate: ((message: unknown) => void) | undefined;
-  const unsubscribe = vi.fn();
-  const release = vi.fn(async () => undefined);
-  const observeEvents = vi.fn(() => ({
-    subscribe(observer: { update(message: unknown): void }) {
-      onUpdate = observer.update;
-      return unsubscribe;
+const hooks = vi.hoisted(() => ({ paseo: null as unknown, cleanups: [] as Array<() => void> }));
+vi.mock("react", () => ({
+  useCallback: (callback: unknown) => callback,
+  useEffect: (effect: () => (() => void) | undefined) => {
+    const cleanup = effect();
+    if (cleanup) hooks.cleanups.push(cleanup);
+  },
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
+}));
+vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => hooks.paseo }));
+import { useProviderSubagents } from "./provider-subagents";
+
+const child = (id: string, status = "running") => ({ id, parentAgentId: "parent", title: id.toLowerCase(), status });
+const row = (seq: number, path: string) => ({ seq, item: { type: "tool_call", name: "read", detail: { type: "unknown", input: { path } } } });
+
+function host(listed: ReturnType<typeof child>[], rows: ReturnType<typeof row>[]) {
+  let handler: (event: unknown) => void = () => undefined;
+  const release = vi.fn();
+  let answerList: () => void = () => undefined;
+  const providerSubagents = {
+    list: () => new Promise((resolve) => { answerList = () => resolve({ subagents: listed }); }),
+    timeline: async () => ({ epoch: "e", rows }),
+    subscribe: (next: (event: unknown) => void) => {
+      handler = next;
+      return Object.assign(release, { ready: Promise.resolve() });
     },
-    release,
-  }));
-  return {
-    paseo: { observeEvents },
-    emit(message: unknown) { onUpdate?.(message); },
-    observeEvents,
-    unsubscribe,
-    release,
   };
+  hooks.paseo = { agents: { ref: () => ({ providerSubagents }) } };
+  return { emit: (event: unknown) => handler(event), answerList: () => answerList(), release };
 }
+const read = (name?: string) => useProviderSubagents("parent", name);
 
+describe("provider subagents of a wait row", () => {
+  it("merges the listing and its timeline with live events, keeping the newer state", async () => {
+    const fake = host([child("Scout"), child("Gone"), child("Done", "completed")], [row(1, "a.ts"), row(2, "b.ts")]);
+    read();
+    await Promise.resolve();
+    // Both arrive while the list is in flight and must survive its older answer.
+    fake.emit({ type: "remove", subagentId: "Gone" });
+    fake.emit({ type: "timeline", subagentId: "Scout", epoch: "e", ...row(3, "c.ts") });
+    fake.answerList();
+    await vi.waitFor(() => expect(read("Scout")[0]?.activity.map((entry) => entry.summary)).toEqual(["c.ts", "b.ts", "a.ts"]));
+    expect(read().map((entry) => entry.id)).toEqual(["Scout"]);
+    expect(read("missing")).toEqual([]);
 
-describe("provider subagent event observer", () => {
-  it("shows only matching running children for a wait and excludes finished work", () => {
-    const fake = harness();
-    const stop = startProviderSubagents(fake.paseo);
-    fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: { id: "Scout", parentAgentId: "parent", toolCallId: "call", title: "scout", status: "running" } } });
-    fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: { id: "Other", parentAgentId: "parent", toolCallId: "other", title: "scout", status: "running" } } });
-    fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "timeline", parentAgentId: "parent", subagentId: "Scout", seq: 1, item: { type: "tool_call", name: "read", detail: { command: "file.ts" } } } });
-    expect(useProviderSubagents("parent", "Scout")).toMatchObject([{ id: "Scout", activity: [{ title: "read", summary: "file.ts" }] }]);
-    expect(useProviderSubagents("parent", undefined)).toHaveLength(2);
-    expect(useProviderSubagents("parent", "missing")).toEqual([]);
-    fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: { id: "Scout", parentAgentId: "parent", toolCallId: "call", title: "scout", status: "completed" } } });
-    expect(useProviderSubagents("parent", "Scout")).toEqual([]);
-    stop();
+    fake.emit({ type: "upsert", subagent: child("Scout", "completed") });
+    expect(read()).toEqual([]);
+
+    hooks.cleanups.splice(0).forEach((cleanup) => cleanup());
+    expect(fake.release).toHaveBeenCalled();
   });
-
-  it("shows the operand of in-flight OMP read, edit, write and shell calls", () => {
-    const fake = harness();
-    const stop = startProviderSubagents(fake.paseo);
-    fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: { id: "Worker", parentAgentId: "p2", toolCallId: "call", title: "task", status: "running" } } });
-    const calls = [
-      { name: "read", detail: { type: "read", filePath: "src/a.ts", content: undefined } },
-      { name: "edit", detail: { type: "edit", filePath: "src/b.ts", oldString: "x", newString: "y" } },
-      { name: "write", detail: { type: "write", filePath: "src/c.ts", content: "z" } },
-      { name: "bash", detail: { type: "shell", command: "ls -la" } },
-    ];
-    calls.forEach((item, index) => fake.emit({ type: "agent.provider_subagents.update", payload: { kind: "timeline", parentAgentId: "p2", subagentId: "Worker", seq: index + 1, item: { type: "tool_call", status: "running", ...item } } }));
-    const rows = useProviderSubagents("p2", "Worker")[0]!.activity.map((row) => [row.title, row.summary]).reverse();
-    expect(rows).toEqual([["read", "src/a.ts"], ["edit", "src/b.ts"], ["write", "src/c.ts"], ["bash", "ls -la"]]);
-    stop();
-  });
-
 });
-
