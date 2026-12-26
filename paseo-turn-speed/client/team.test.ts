@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { summarizeTeam, type TeamMemberInput } from "./team";
+import type { PaseoProviderSubagent } from "@getpaseo/client";
+import { EMPTY_TEAM, summarizeTeam, withBackground, type TeamMemberInput } from "./team";
 import { initialMeterState, type TurnSummary } from "./meter";
 import type { AgentSpeedStore } from "./store";
 
@@ -33,6 +34,15 @@ function fakeStore(opts: {
 function member(id: string, store: AgentSpeedStore): TeamMemberInput {
   return { id, title: id, model: null, store };
 }
+
+test("a tool call owning provider subagents is not counted twice", () => {
+  const sub = (id: string, toolCallId: string | null) =>
+    ({ id, toolCallId, title: id }) as PaseoProviderSubagent;
+  const calls = new Set(["batch", "other"]);
+  const view = withBackground(EMPTY_TEAM, calls, [sub("a", "batch"), sub("b", "batch"), sub("c", null)]);
+  // Two in the batch, one detached, plus the one call nobody else accounts for.
+  assert.equal(view.running, 4);
+});
 
 test("team sums live rates and tokens over running members only", () => {
   const team = summarizeTeam(

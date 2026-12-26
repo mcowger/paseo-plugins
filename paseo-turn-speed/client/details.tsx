@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { FunctionComponent } from "react";
 import { useEffect, useMemo, useReducer, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { PluginHostProps } from "@getpaseo/plugin/client";
@@ -65,17 +65,22 @@ export function makeSpeedDetails(
   getPrefs: () => Preferences,
   charsPerToken: () => number,
   onPrefsSaved: () => void,
-  getTeamView: () => TeamView | null = () => null,
-): ComponentType<PluginHostProps> {
+  teamSignal: {
+    view(): TeamView | null;
+    subscribe(listener: () => void): () => void;
+    revision(): number;
+  },
+): FunctionComponent<PluginHostProps> {
   return function SpeedDetails({ theme, layout }: PluginHostProps) {
-    useSyncExternalStore(store.subscribe, store.getSnapshot);
+    useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+    useSyncExternalStore(teamSignal.subscribe, teamSignal.revision, teamSignal.revision);
     const settings = useSettings(preferences);
     const styles = useMemo(() => buildStyles(theme, layout.compact), [theme, layout.compact]);
     const prefs = getPrefs();
     const now = Date.now();
     const state = store.state;
     const summary = store.summary(now);
-    const team = getTeamView() ?? EMPTY_TEAM;
+    const team = teamSignal.view() ?? EMPTY_TEAM;
     // Children emit on their own stores; while any runs, a slow tick keeps
     // their numbers moving between the parent's own repaints.
     const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -218,7 +223,7 @@ export function makeSpeedDetails(
             value={fmtDuration(summary.userWaitMs)}
           />
         ) : null}
-        {team.members.length > 0 || summary.delegated || summary.delegatedMs > 0 ? (
+        {team.members.length > 0 || team.running > 0 || summary.delegated || summary.delegatedMs > 0 ? (
           <Row
             styles={styles}
             label={summary.delegated ? "subagents" : "delegated"}
@@ -238,6 +243,14 @@ export function makeSpeedDetails(
               fmtTokens(member.estTokens, prefs.tokenFormat),
               member.approx,
             )} tok`}
+          />
+        ))}
+        {team.background.slice(0, 5).map((subagent) => (
+          <Row
+            key={subagent.id}
+            styles={styles}
+            label={subagent.title ?? subagent.id.slice(0, 8)}
+            value="running"
           />
         ))}
         {team.running > 0 && (team.liveTokPerSec !== null || team.estTokens > 0) ? (

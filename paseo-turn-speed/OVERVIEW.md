@@ -22,11 +22,12 @@ Options live under Settings → Plugins → Turn speed: what the pill leads with
 (live estimate, decode-window average, or whole-turn rate, switchable from the
 popover), smoothing window for the live number, token format, whether the pill
 carries the cache hit rate, idle-pill visibility, and a manual chars/token
-override. Requires Paseo 0.11 or later;
+override. Requires a Paseo nightly newer than 0.22.5-nightly.20261224.1;
 see the README for installing from GitHub or npm.
 Turns are observed live; history from before a plugin reload is not
 reconstructed. Subagents keep their own pills, but the parent also knows about
 them: time delegated to running subagents is excluded from the parent's
-whole-turn rate, its pill grows a `· N sub` badge, and for Paseo-native child
+whole-turn rate, running subagents (background ones included) are counted as
+`N sub` even after the parent's turn ends, and for Paseo-native child
 agents the popover adds a per-subagent breakdown with a combined team rate.
 Subagent replies count as the parent's input tokens, never its output.

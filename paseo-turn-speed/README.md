@@ -66,7 +66,7 @@ usually the higher number.
 
 ## Requirements
 
-- Paseo **0.11.0+** (daemon and app).
+- A Paseo nightly newer than **0.22.5-nightly.20261224.1** (daemon and app).
 - Node.js with npm on the daemon host (for the one-time `npm install` here; Paseo itself
   needs no npm to run the plugin).
 
@@ -149,11 +149,14 @@ provider config) — it feeds the `context 34k / 131k` line in the popover.
   never in its output. Delegation is detected from the parent's timeline
   (`sub_agent` tool details where the provider reports them, and the
   normalized `subagent` tool calls Paseo emits for provider subagents such as
-  OpenCode's Task) and from linked Paseo child agents. The parent's pill grows
-  a `· N sub` badge and its accessible title carries the team rate. For
+  OpenCode's Task), from the provider's own subagent list (including background
+  ones), and from linked Paseo child agents. A background subagent stops
+  counting as delegation once the parent produces output itself. While
+  subagents run, the pill's accessible title carries `N sub` and the team rate,
+  and after the parent's turn ends the pill label shows `N sub` too. For
   linked Paseo children the popover also lists each subagent with its own
-  live rate and tokens plus a `team` total; for provider subagents only the
-  running count and delegated time are knowable (see Known limitations).
+  live rate and tokens plus a `team` total; provider subagents are listed by
+  name only (see Known limitations).
   Each linked subagent still gets its own pill in its own composer.
 - **Prompt cache hit rate** — `cacheRead / (newInput + cacheWrite + cacheRead)`
   per model call, summed over the turn. The numerator is the prompt the model
@@ -265,10 +268,8 @@ check:client` runs the real Hermes syntax check too.
   team rates are shown alongside, not merged. Paseo-native (delegated) agents
   are linked through their `paseo.parent-agent-id` label, so they get the full
   per-child breakdown. Provider subagents (e.g. OpenCode Task calls) do not
-  appear as Paseo agents and their token stream is not reachable from the
-  plugin API, so for them the badge, the `delegated` time and the rate
-  correction work, but the per-child token breakdown stays empty
-  (verified on Paseo 0.12 + OpenCode).
+  appear as Paseo agents: they are counted and listed, and the `delegated` time
+  and rate correction work, but they have no per-child rate or token figures.
 - The cache hit rate is only as good as the provider's cache counters: without
   `cachedInputTokens` the popover hides the row, and providers that report a
   `cached` counter with a different meaning (some sum cache writes into it)

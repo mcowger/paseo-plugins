@@ -6,6 +6,7 @@
  * unit-testable with `node --test`.
  */
 
+import type { PaseoProviderSubagent } from "@getpaseo/client";
 import type { AgentSpeedStore } from "./store";
 
 export interface TeamMemberInput {
@@ -27,7 +28,9 @@ export interface TeamMemberView {
 
 export interface TeamView {
   members: readonly TeamMemberView[];
-  /** Members whose turn phase is running. */
+  /** Running provider subagents: no Paseo child, so no meter of their own. */
+  background: readonly { id: string; title: string | null }[];
+  /** Subagents working now, linked and provider-run. */
   running: number;
   /** Sum of running members' live rates; null unless at least one has one. */
   liveTokPerSec: number | null;
@@ -40,6 +43,7 @@ export interface TeamView {
 /** A team with nobody in it. */
 export const EMPTY_TEAM: TeamView = {
   members: [],
+  background: [],
   running: 0,
   liveTokPerSec: null,
   estTokens: 0,
@@ -84,5 +88,30 @@ export function summarizeTeam(
     if (a.running !== b.running) return a.running ? -1 : 1;
     return b.estTokens - a.estTokens;
   });
-  return { members: views, running, liveTokPerSec: live, estTokens, approx };
+  return { members: views, background: [], running, liveTokPerSec: live, estTokens, approx };
+}
+
+/**
+ * Add the signals that carry no meter: running provider subagents, and open
+ * `sub_agent` tool calls. A call that owns a running provider subagent is
+ * already counted by it; the other calls may be the linked members.
+ */
+export function withBackground(
+  view: TeamView,
+  openCalls: ReadonlySet<string>,
+  providers: readonly PaseoProviderSubagent[],
+): TeamView {
+  let uncovered = openCalls.size;
+  if (uncovered > 0 && providers.length > 0) {
+    const covered = new Set<string>();
+    for (const { toolCallId } of providers) {
+      if (toolCallId && openCalls.has(toolCallId)) covered.add(toolCallId);
+    }
+    uncovered -= covered.size;
+  }
+  return {
+    ...view,
+    background: providers.map((p) => ({ id: p.id, title: p.title ?? p.description })),
+    running: Math.max(view.running, uncovered) + providers.length,
+  };
 }

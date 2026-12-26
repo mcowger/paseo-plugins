@@ -58,7 +58,13 @@ export function computePillView(
 ): PillView {
   const state = store.state;
   const phase = state.phase;
+  const teamRunning = team && team.running > 0 ? team : null;
   if (phase === "idle") {
+    // Background subagents outlive the parent's turn: keep them visible.
+    if (teamRunning) {
+      const label = `${teamRunning.running} sub`;
+      return { label, visible: true, title: `Turn speed \u00b7 ${label}` };
+    }
     return {
       label: "\u2014",
       visible: prefs.showIdlePills,
@@ -71,7 +77,6 @@ export function computePillView(
   const rateText = rate === null ? "\u2014" : fmtRate(rate);
   const waiting = summary.waiting;
   const tooling = summary.tooling;
-  const teamRunning = team && phase === "running" && team.running > 0 ? team : null;
   // Keep the composer label numeric; details and state remain accessible in the title.
   const titleParts = [`Turn speed ${approx(rateText, isApprox)} tok/s decode`];
   if (waiting) titleParts.push("waiting");
@@ -92,7 +97,7 @@ export function computePillView(
   if (summary.prefillMs !== null) titleParts.push(`TTFT ${fmtDuration(summary.prefillMs)}`);
   if (summary.cacheHitRate !== null) titleParts.push(`cache ${fmtPercent(summary.cacheHitRate)}`);
   return {
-    label: rateText,
+    label: teamRunning && phase !== "running" ? `${rateText} \u00b7 ${teamRunning.running} sub` : rateText,
     visible: true,
     title: titleParts.join(" \u00b7 "),
   };
@@ -102,6 +107,8 @@ export interface PillRegistrationHandle {
   /** Re-evaluates the pill immediately (e.g. after a settings change) without
    * waiting for the next store event. Still a no-op when the view is unchanged. */
   refresh(): void;
+  /** The team changed; repaints under the same throttle as store changes. */
+  teamChanged(): void;
   destroy(): void;
 }
 
@@ -119,7 +126,7 @@ export function bindPill(
   getTeam?: () => TeamView | null,
 ): PillRegistrationHandle {
   const view = (t: number) =>
-    computePillView(store, getPrefs(), t, store.isRunning() && getTeam ? getTeam() : null);
+    computePillView(store, getPrefs(), t, getTeam ? getTeam() : null);
   const first = view(now());
   const registration = register(first);
   let lastView: PillView = first;
@@ -197,6 +204,9 @@ export function bindPill(
       wasRunning = store.isRunning();
       syncHeartbeat();
       paint(true);
+    },
+    teamChanged() {
+      paint(false);
     },
     destroy() {
       if (destroyed) return;

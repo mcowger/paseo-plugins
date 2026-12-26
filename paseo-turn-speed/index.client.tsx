@@ -1,8 +1,10 @@
+import type { PaseoAgent, PaseoAgentHandle, PaseoAgentListResult } from "@getpaseo/client";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { settingsRpc } from "@getpaseo/plugin";
 import { createAgentSpeedStore, type AgentSpeedStore } from "./client/store";
 import { bindPill, type PillRegistrationHandle } from "./client/pill";
-import { createComposerItems } from "./client/composer-item";
+import { createComposerPills } from "./client/composer-pill";
+import { followProviderSubagents } from "./client/provider-subagents";
 import { makeSpeedDetails } from "./client/details";
 import { parentAgentIdOf } from "./client/links";
 import {
@@ -10,7 +12,7 @@ import {
   timestampMs,
   turnStartFromEvent,
 } from "./client/lifecycle";
-import { summarizeTeam, type TeamMemberInput } from "./client/team";
+import { summarizeTeam, withBackground, type TeamMemberInput, type TeamView } from "./client/team";
 import { makeSettingsScreen } from "./client/settings";
 import {
   DEFAULT_METER_STATE,
@@ -22,15 +24,10 @@ import {
 } from "./shared/preferences";
 import { DEFAULT_CHARS_PER_TOKEN, CAL_MAX } from "./client/meter";
 
-// Structural type derivation keeps `@getpaseo/client` out of the client
-// bundle: only types provided through the plugin context are used.
-type AgentsApi = PluginClientContext["paseo"]["agents"];type AgentHandle = ReturnType<AgentsApi["ref"]>;
-type TimelineEvent = Parameters<Parameters<AgentHandle["timeline"]["subscribe"]>[0]>[0];
+// Type-only imports keep `@getpaseo/client` out of the client bundle.
+type TimelineEvent = Parameters<Parameters<PaseoAgentHandle["timeline"]["subscribe"]>[0]>[0];
 type StreamEvent = TimelineEvent["event"];
-type AgentUpdate = Parameters<Parameters<AgentHandle["subscribe"]>[0]>[0];
-type AgentSnapshot = Extract<AgentUpdate, { kind: "upsert" }>["agent"];
-type AgentListResult = Awaited<ReturnType<AgentsApi["list"]>>;
-type AgentEntry = AgentListResult["entries"][number];
+type AgentEntry = PaseoAgentListResult["entries"][number];
 
 interface Attachment {
   store: AgentSpeedStore;
@@ -64,12 +61,16 @@ interface OpenCalls {
   toolCalls: Set<string>;
   onSubChange(): void;
   onToolChange(): void;
+  /** The agent's own model produced output. */
+  onOutput(): void;
+  /** A new turn: delegation is judged afresh. */
+  onTurnStart(): void;
 }
 
 const CAL_FLUSH_MS = 2000;
 
 export default function contribute(client: PluginClientContext) {
-  const composerItems = createComposerItems();
+  const composerPills = createComposerPills();
   const lifetime = new AbortController();
   const attached = new Map<string, Attachment>();
   const calibration = new Map<string, number>();
@@ -77,7 +78,7 @@ export default function contribute(client: PluginClientContext) {
   // Subagent topology, fed by the agent-list subscription: the latest
   // snapshot per agent, which agent is whose child, which provider session
   // id belongs to which agent, and each attachment's team-change callback.
-  const snapshots = new Map<string, AgentSnapshot>();
+  const snapshots = new Map<string, PaseoAgent>();
   const childParents = new Map<string, string>();
   const sessionOwners = new Map<string, string>();
   const teamWatchers = new Map<string, Set<() => void>>();
@@ -124,7 +125,7 @@ export default function contribute(client: PluginClientContext) {
   };
 
   /** Fold a fresh agent snapshot into the topology maps. */
-  const remember = (agent: AgentSnapshot): void => {
+  const remember = (agent: PaseoAgent): void => {
     const previous = snapshots.get(agent.id);
     snapshots.set(agent.id, agent);
     const sessionId = agent.runtimeInfo?.sessionId ?? agent.persistence?.sessionId ?? null;
@@ -259,13 +260,7 @@ export default function contribute(client: PluginClientContext) {
     if (calFlushTimer === null) calFlushTimer = setTimeout(flushCalibration, CAL_FLUSH_MS);
   };
 
-  function mapUsage(usage: {
-    inputTokens?: number;
-    cachedInputTokens?: number;
-    outputTokens?: number;
-    contextWindowMaxTokens?: number;
-    contextWindowUsedTokens?: number;
-  }) {
+  function mapUsage(usage: NonNullable<PaseoAgent["lastUsage"]>) {
     return {
       input: usage.inputTokens,
       cached: usage.cachedInputTokens,
@@ -290,6 +285,7 @@ export default function contribute(client: PluginClientContext) {
         waits.clear();
         calls.subCalls.clear();
         calls.toolCalls.clear();
+        calls.onTurnStart();
         // Anchor to the daemon's timestamp from this very message: a ref()
         // snapshot updates on another channel and can still hold the previous
         // turn's start, which would charge that whole turn to this one.
@@ -377,6 +373,9 @@ export default function contribute(client: PluginClientContext) {
       }
       case "timeline": {
         const item = event.item;
+        // The parent is generating, so it is not waiting on background work:
+        // unpark before the delta lands.
+        if (item.type === "assistant_message" || item.type === "reasoning") calls.onOutput();
         if (item.type === "assistant_message") {
           store.dispatch({ t: "text", at, key: item.messageId ?? "assistant", text: item.text });
         } else if (item.type === "reasoning") {
@@ -392,7 +391,6 @@ export default function contribute(client: PluginClientContext) {
         } else if (item.type === "compaction") {
           store.dispatch({ t: "compaction", at });
         } else if (item.type === "user_message") {
-          composerItems.sent(agentId, item.text);
           // The other half of the comparison: Paseo's turn footer opens the
           // turn at this row, so log how far the row sits from this meter's
           // anchor. `empty` marks the row that opened the turn; without it the
@@ -472,7 +470,7 @@ export default function contribute(client: PluginClientContext) {
     }
   }
 
-  function attach(agent: AgentSnapshot): void {
+  function attach(agent: PaseoAgent): void {
     if (aborted() || attached.has(agent.id)) return;
     remember(agent);
     const handle = client.paseo.agents.ref(agent.id);
@@ -488,7 +486,7 @@ export default function contribute(client: PluginClientContext) {
     // The daemon folds provider usage into the agent snapshot: every model
     // call bumps `lastUsage` and pushes an agent_update. Track changes there.
     let lastUsageSig: string | null = null;
-    const observeUsage = (usage: Parameters<typeof mapUsage>[0] | null): void => {
+    const observeUsage = (usage: PaseoAgent["lastUsage"] | null): void => {
       if (!usage) return;
       const mapped = mapUsage(usage);
       const sig = [mapped.output, mapped.input, mapped.cached, mapped.ctxUsed, mapped.ctxMax]
@@ -504,9 +502,8 @@ export default function contribute(client: PluginClientContext) {
       });
     };
     // Seed the cumulative baseline synchronously from the snapshot that
-    // triggered the attach, then from the handle when it is populated.
+    // triggered the attach.
     observeUsage(agent.lastUsage ?? null);
-    observeUsage(handle.lastUsage);
     // Open permission/question requests, tracked so stream events do not
     // dispatch the same transition twice.
     const pendingWaits = new Set<string>();
@@ -517,14 +514,19 @@ export default function contribute(client: PluginClientContext) {
     // for `ready` and takes its snapshot afterwards.
     let listening = false;
 
-    // Delegation: open sub_agent tool calls (or linked children that are
-    // running) mean the agent's own model is idle while subagents work, so
-    // the meter parks that time like a user wait. `subCalls` survives
-    // snapshot re-delivery of the same running tool item.
+    // Delegation: open sub_agent tool calls, running linked children or
+    // running provider subagents mean the agent's own model is idle while
+    // subagents work, so the meter parks that time like a user wait.
+    // `subCalls` survives snapshot re-delivery of the same running tool item.
+    // Provider subagents may run in the background while the parent keeps
+    // generating: its own output ends their claim on the turn until another
+    // one starts.
     const subCalls = new Set<string>();
     let delegatedNow = false;
+    let producing = false;
+    let knownProviders = new Set<string>();
     const syncDelegated = (): void => {
-      let should = subCalls.size > 0;
+      let should = subCalls.size > 0 || (!producing && knownProviders.size > 0);
       if (!should) {
         for (const member of teamMembers(agent.id)) {
           if (member.store.isRunning()) {
@@ -568,12 +570,20 @@ export default function contribute(client: PluginClientContext) {
       toolCalls,
       onSubChange: syncDelegated,
       onToolChange: syncToolWaits,
+      onOutput() {
+        if (producing) return;
+        producing = true;
+        if (delegatedNow) syncDelegated();
+      },
+      onTurnStart() {
+        producing = false;
+      },
     };
     // One snapshot, one ordered set of actions: identify the turn, restore the
     // waits that belong to it, then end a turn whose terminal event was lost.
     // The last step is provisional, so a real terminal event still decides the
     // outcome.
-    function reconcile(snapshot: AgentSnapshot): void {
+    function reconcile(snapshot: PaseoAgent): void {
       const result = reconcileSnapshot(store.state, snapshot, Date.now(), { seed: listening });
       if (result.pendingWaits) {
         pendingWaits.clear();
@@ -614,24 +624,38 @@ export default function contribute(client: PluginClientContext) {
         })
         .catch((error) => logError(`usage reseed failed for ${agent.id}`, error));
     }
-    const team = () => {
-      const view = summarizeTeam(
+    const team = (): TeamView | null => {
+      const linked = summarizeTeam(
         teamMembers(agent.id),
         prefs.liveWindowSec,
         Date.now(),
         prefs.maxPlausibleTokPerSec,
       );
-      // Open sub_agent tool calls count too: on provider subagents (no
-      // linked Paseo child) they are the only running signal.
-      const running = Math.max(view.running, subCalls.size);
-      if (view.members.length === 0 && running === 0) return null;
-      if (view.members.length === 0) {
-        return { members: [], running, liveTokPerSec: null, estTokens: 0, approx: true };
-      }
-      return { ...view, running };
+      const view = withBackground(linked, subCalls, providers.running());
+      return view.members.length === 0 && view.running === 0 ? null : view;
     };
+    const teamListeners = new Set<() => void>();
+    let teamRevision = 0;
+    const onTeamChange = (): void => {
+      syncDelegated();
+      pillHandle?.teamChanged();
+      teamRevision += 1;
+      for (const listener of teamListeners) listener();
+    };
+    const providers = followProviderSubagents(
+      handle.providerSubagents,
+      () => {
+        const next = new Set(providers.running().map((subagent) => subagent.id));
+        for (const id of next) {
+          if (!knownProviders.has(id)) producing = false;
+        }
+        knownProviders = next;
+        onTeamChange();
+      },
+      (error) => logError(`provider subagents failed for ${agent.id}`, error),
+    );
     const teamWatchersForParent = teamWatchers.get(agent.id) ?? new Set<() => void>();
-    teamWatchersForParent.add(syncDelegated);
+    teamWatchersForParent.add(onTeamChange);
     teamWatchers.set(agent.id, teamWatchersForParent);
 
     const details = makeSpeedDetails(
@@ -641,12 +665,21 @@ export default function contribute(client: PluginClientContext) {
       () => {
         void refreshPrefs();
       },
-      team,
+      {
+        view: team,
+        subscribe(listener) {
+          teamListeners.add(listener);
+          return () => {
+            teamListeners.delete(listener);
+          };
+        },
+        revision: () => teamRevision,
+      },
     );
     let pillHandle: PillRegistrationHandle | null = null;
     try {
       pillHandle = bindPill(
-        (initial) => composerItems.register(agent.id, initial, details),
+        (initial) => composerPills.register(agent.id, initial, details),
         store,
         () => prefs,
         () => Date.now(),
@@ -703,7 +736,8 @@ export default function contribute(client: PluginClientContext) {
       detach() {
         storeTeamWatch?.();
         storeTeamWatch = null;
-        teamWatchersForParent.delete(syncDelegated);
+        teamWatchersForParent.delete(onTeamChange);
+        providers.release();
         pillHandle?.destroy();
         releaseAgentUpdates();
         void timelineSub.release().catch(() => undefined);
@@ -791,7 +825,7 @@ export default function contribute(client: PluginClientContext) {
   }
 
   const cleanups: Array<() => void> = [];
-  cleanups.push(client.addComposerItem({ id: "speed", Component: composerItems.Component }));
+  cleanups.push(client.addComposerPillItem({ id: "speed", title: "Turn speed", Component: composerPills.Component }));
   cleanups.push(
     client.addSettingsScreen({
       id: "preferences",
@@ -826,6 +860,5 @@ export default function contribute(client: PluginClientContext) {
       }
     }
     cleanups.length = 0;
-    composerItems.dispose();
   };
 }

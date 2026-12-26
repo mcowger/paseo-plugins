@@ -95,7 +95,30 @@ test("samePillView compares presentation fields", () => {
   assert.equal(samePillView(base, { ...base, title: "Turn speed" }), false);
 });
 
-test("idle pill registers once with zero updates, no heartbeat and no team lookup", (t) => {
+test("background subagents keep an idle pill visible until they finish", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  let running = 2;
+  const h = makeHarness({
+    team: () => ({
+      members: [],
+      background: [],
+      running,
+      liveTokPerSec: null,
+      estTokens: 0,
+      approx: false,
+    }),
+  });
+  const handle = h.bind();
+  assert.equal(h.registered[0].visible, true);
+  assert.equal(h.registered[0].label, "2 sub");
+
+  running = 0;
+  handle.teamChanged();
+  assert.equal(h.updates.at(-1)?.visible, false);
+  handle.destroy();
+});
+
+test("idle pill registers once with zero updates and no heartbeat", (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const h = makeHarness();
   const handle = h.bind();
@@ -103,7 +126,6 @@ test("idle pill registers once with zero updates, no heartbeat and no team looku
   assert.equal(h.registered.length, 1);
   assert.equal(h.registered[0].visible, false);
   assert.equal(h.updates.length, 0);
-  assert.equal(h.teamCalls, 0);
 
   // Idle pills must stay completely silent across any number of heartbeat windows.
   for (let i = 0; i < 10; i += 1) {
@@ -111,7 +133,6 @@ test("idle pill registers once with zero updates, no heartbeat and no team looku
     t.mock.timers.tick(PILL_REFRESH_MS);
   }
   assert.equal(h.updates.length, 0);
-  assert.equal(h.teamCalls, 0);
 
   handle.destroy();
   assert.equal(h.removed, 1);
@@ -169,6 +190,7 @@ test("mid-turn bind starts heartbeat immediately without a redundant mount updat
   const h = makeHarness({
     team: () => ({
       members: [],
+      background: [],
       running: subRunning,
       liveTokPerSec: null,
       estTokens: 0,
