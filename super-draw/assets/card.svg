@@ -1,0 +1,30 @@
+<!-- Card thumbnail for the paseo.sh listing. Render it from assets/ with resvg (npx @resvg/resvg-js-cli, fit width 1600) to card.png. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <title>Super Draw collaborative diagram editor</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#232833"/><stop offset="1" stop-color="#14171d"/>
+    </linearGradient>
+    <clipPath id="frame"><rect x="740" y="335" width="820" height="330" rx="28"/></clipPath>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <image x="90" y="150" width="140" height="140" xlink:href="../favicon.png"/>
+  <g font-family="Liberation Sans" fill="#ffffff">
+    <text x="90" y="420" font-size="92" font-weight="bold">Super Draw</text>
+    <text x="90" y="525" font-size="92" font-weight="bold">for you and</text>
+    <text x="90" y="630" font-size="92" font-weight="bold" fill="#7fa6f5">your agents</text>
+    <g font-size="38" fill="#b7bfcc">
+      <text x="94" y="745">Edit diagrams together, live,</text>
+      <text x="94" y="797">with diagram tools for agents</text>
+      <text x="94" y="849">and flowcharts in one call.</text>
+    </g>
+  </g>
+  <g clip-path="url(#frame)">
+    <rect x="740" y="335" width="820" height="330" fill="#121212"/>
+    <svg x="740" y="335" width="820" height="330" viewBox="372 330 856 345" preserveAspectRatio="xMidYMid slice">
+      <title>Example architecture diagram</title>
+      <image width="1280" height="800" xlink:href="screenshot-diagram-dark.png"/>
+    </svg>
+  </g>
+  <rect x="740" y="335" width="820" height="330" rx="28" fill="none" stroke="#4a5060" stroke-width="3"/>
+</svg>

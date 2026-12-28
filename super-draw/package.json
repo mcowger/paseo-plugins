@@ -1,0 +1,53 @@
+{
+  "name": "super-draw",
+  "private": true,
+  "version": "1.0.0",
+  "description": "View and edit Excalidraw diagrams in Paseo, together with your agents.",
+  "license": "MIT",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "assets/",
+    "LICENSE",
+    "runtime-src/",
+    "scripts/",
+    "favicon.png",
+    "tsconfig.json",
+    "!runtime-src/*.gen.ts"
+  ],
+  "scripts": {
+    "build": "node scripts/build-runtime.mjs",
+    "typecheck": "node scripts/build-runtime.mjs --if-missing && tsc --noEmit",
+    "test": "vitest run --config scripts/vitest.config.mjs",
+    "test:browser": "npm run build && node scripts/sketch-smoke.mjs && node scripts/sketch-smoke.mjs --scale=2",
+    "lint": "biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@getpaseo/client": "0.23.0",
+    "@getpaseo/plugin": "0.23.0",
+    "@getpaseo/protocol": "0.23.0",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^22.0.0",
+    "@types/react": "~19.2.0",
+    "esbuild": "^0.27.3",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.0",
+    "zod": "^4.4.3",
+    "playwright": "1.64.1"
+  },
+  "overrides": {
+    "@excalidraw/excalidraw": {
+      "@radix-ui/react-tabs": "1.1.15"
+    }
+  }
+}

@@ -21,6 +21,7 @@
     "worktrunk-fresh",
     "frp-tunnel",
     "super-browser",
-    "worktree-policy"
+    "worktree-policy",
+    "super-draw"
   ]
 }

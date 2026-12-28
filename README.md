@@ -17,6 +17,7 @@ when contributing changes.
   fed by Plexus's SSE event stream and scoped optionally to one API key.
 - [frp tunnel](./frp-tunnel/README.md): tunnel provider exposing local HTTP targets through a self-hosted frp server.
 - [Super browser](./super-browser/README.md): hard fork of [omercnet's shared-browser](https://github.com/omercnet/paseo-plugins/tree/main/paseo-shared-browser) with agent browser tools (snapshot, logs, ref actions, evaluate, HAR, network bodies) and key-code fixes.
+- [Super Draw](./super-draw/README.md) is a hard fork of [lerenn's paseo-excalidraw](https://github.com/lerenn/paseo-excalidraw), with OMP diagram tools, grouping, duplication, styling, layer ordering, paths, and editable-file previews.
 
 ## Sigma plugins
 
