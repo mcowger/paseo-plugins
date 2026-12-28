@@ -93,10 +93,13 @@ arbitrary Chromium versions.
 
 When Paseo emits `workspace.archived` while the plugin server is active, the plugin fences that
 workspace, expires its viewers and controller, and closes its browser runtime, including a runtime
-whose creation raced the archive. The profile directory is retained. Archive events missed while
-the plugin bridge is disconnected are not replayed or reconciled by the plugin; the orphan grace
-still closes the runtime, but retained profile data must be removed manually if it is no longer
-wanted.
+whose creation raced the archive. The workspace's profile, including its cookies and logins, is then
+deleted. Profiles of other workspaces that are no longer active, such as those archived while the plugin
+was not running, are deleted at the next archive, and on Paseo 0.22.5 or newer also each time the plugin
+server starts.
+
+Each profile's HTTP cache is capped at 100 MB. When the browser supervisor starts, it removes Chromium
+and packages from superseded runtime builds.
 
 ## Install
 

@@ -27,6 +27,7 @@ import { CdpUnknownOutcomeError } from "./cdp";
 import { agentKeyIdentity } from "./keyboard-input";
 import { resolveBrowserRuntimeRoot } from "./runtime-path";
 import type { JsonValue } from "./runtime-protocol";
+import { workspaceProfileName } from "./storage-cleanup";
 import type { RuntimeOwner } from "./supervisor";
 import { readVideoSettings, writeVideoEnabled } from "./video-preference";
 import {
@@ -172,7 +173,7 @@ export async function createRuntimeOwner(
     setVideoEnabled: (enabled) => writeVideoEnabled(root, enabled),
     videoLaunched: (owned) => owned.runtimeOptions.nativeVideo === true,
     async create(workspaceId) {
-      const hash = createHash("sha256").update(workspaceId).digest("hex");
+      const hash = workspaceProfileName(workspaceId);
       // Explicit headed mode uses the caller's real display. Hidden Linux browsers get a
       // private virtual display by default (with hardware pointer media and GPU support);
       // set PASEO_SUPER_BROWSER_XVFB=0 to keep them headless.

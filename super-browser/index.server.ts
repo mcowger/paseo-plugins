@@ -40,6 +40,7 @@ import {
 } from "./server/browser";
 import { readFolderTags } from "./server/folder-tags";
 import { resolveBrowserRuntimeRoot } from "./server/runtime-path";
+import { removeOrphanProfiles, removeWorkspaceProfile } from "./server/storage-cleanup";
 import { listAllWorkspaces } from "./server/workspace-list";
 import {
   type AgentAccess,
@@ -353,9 +354,25 @@ export default function contribute(server: PluginServerContext) {
     await revokeAgentBrowserAccess(agent.id);
   });
 
-  server.addHook("workspace.archive.after", async ({ workspace }) => {
+  const sweepProfiles = async (paseo: PluginHookContext["paseo"]) => {
+    try {
+      await removeOrphanProfiles(paseoHome(), () => listAllWorkspaces(paseo));
+    } catch (error) {
+      console.warn(
+        `super-browser: could not remove unused profiles (${error instanceof Error ? error.message : "error"})`,
+      );
+    }
+  };
+  server.addHook("workspace.archive.after", async ({ workspace }, context) => {
     await handleWorkspaceArchived(workspace.id);
+    await removeWorkspaceProfile(paseoHome(), workspace.id);
+    await sweepProfiles(context.paseo);
   });
+
+  // Hosts newer than the 0.22.4 baseline give the entry its own client, so the sweep can run at
+  // startup. Older ones run it at the next workspace archive.
+  const { paseo } = server as PluginServerContext & { paseo?: PluginHookContext["paseo"] };
+  if (paseo) void sweepProfiles(paseo);
 
   return cleanupBrowserServer;
 }

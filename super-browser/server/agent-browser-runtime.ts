@@ -86,6 +86,7 @@ const execFileAsync = promisify(execFile);
 export const AGENT_BROWSER_VERSION = "0.45.0";
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
+const DISK_CACHE_BYTES = 100 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const SCREENCAST_SETUP_RETRY_MS = 25;
 /** Bound for the agent-browser session daemon to exit after close or SIGKILL. */
@@ -493,6 +494,7 @@ export class AgentBrowserRuntime {
       // startup window otherwise leaves an additional chrome://newtab page.
       "--no-startup-window",
       "--disable-blink-features=AutomationControlled",
+      `--disk-cache-size=${DISK_CACHE_BYTES}`,
       ...(gpuAcceleration ? GPU_CHROMIUM_ARGUMENTS : []),
       videoExtension ? `--allowlisted-extension-id=${NATIVE_VIDEO_EXTENSION_ID}` : undefined,
       // Deployment arguments last so an explicit host override still wins.
