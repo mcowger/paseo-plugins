@@ -120,6 +120,7 @@ const props = {
   layout: { compact: false, platform: "android" },
   workspaceId: "workspace",
   tab: {},
+  params: {},
 } as PluginWorkspacePanelProps;
 const state = {} as BrowserState;
 let tree: ReturnType<typeof SuperBrowserPanel>;

@@ -82,7 +82,11 @@ import {
 import { getFillViewportResolution } from "./browser-fill-viewport";
 import type { FrameCandidate } from "./browser-frame-buffer";
 import { BrowserFrameImage } from "./browser-frame-image";
-import { browserPanelStateSchema, DEFAULT_BROWSER_PANEL_STATE } from "./browser-panel-state";
+import {
+  type BrowserPanelParams,
+  browserPanelStateSchema,
+  DEFAULT_BROWSER_PANEL_STATE,
+} from "./browser-panel-state";
 import { createStyles, DIMENSION, SPACE } from "./browser-panel-styles";
 import { BrowserResolutionPicker } from "./browser-resolution-picker";
 import { BrowserTabs } from "./browser-tabs";
@@ -211,7 +215,8 @@ export function SuperBrowserPanel({
   layout,
   workspaceId,
   tab,
-}: PluginWorkspacePanelProps) {
+  params,
+}: PluginWorkspacePanelProps<BrowserPanelParams>) {
   const queryClient = useQueryClient();
   const styles = useMemo(() => createStyles(theme, layout.compact), [theme, layout.compact]);
   const { scale: screenPixelRatio } = useWindowDimensions();
@@ -285,6 +290,7 @@ export function SuperBrowserPanel({
       const next = { ...panelStateRef.current, ...patch };
       if (
         next.scaleMode === panelStateRef.current.scaleMode &&
+        next.openedTabId === panelStateRef.current.openedTabId &&
         next.selectedTabId === panelStateRef.current.selectedTabId
       ) {
         return;
@@ -524,11 +530,13 @@ export function SuperBrowserPanel({
   };
 
   useEffect(() => {
+    // A previous viewer's list cannot say that a just-opened tab is missing.
+    if (tabsQuery.isPlaceholderData) return;
     const tabs = tabsQuery.data?.tabs;
     const selected = selectedTabId ?? stateRef.current?.tabId;
     if (!tabs || !selected || tabs.some((tab) => tab.id === selected)) return;
     setSelectedTabId(tabs[0]?.id ?? null);
-  }, [selectedTabId, tabsQuery.data]);
+  }, [selectedTabId, tabsQuery.data, tabsQuery.isPlaceholderData]);
 
   useEffect(() => {
     if (isBrowserClosedError(attachQuery.error)) setBrowserClosed(true);
@@ -585,6 +593,12 @@ export function SuperBrowserPanel({
     selectionScopeRef.current = panelScope;
     setSelectedTabId(null);
   }, [panelScope, setSelectedTabId]);
+
+  useEffect(() => {
+    const tabId = params.tabId;
+    if (!tabId || tabId === panelStateRef.current.openedTabId) return;
+    updatePanelState({ selectedTabId: tabId, openedTabId: tabId });
+  }, [params.tabId, updatePanelState]);
 
   useEffect(() => {
     // A tab selection changes the viewer's page and frame authority, even

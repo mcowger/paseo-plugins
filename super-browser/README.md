@@ -357,6 +357,14 @@ The plugin recognizes only these deployment overrides:
 
 User-supplied `AGENT_BROWSER_*` variables are deliberately ignored.
 
+## Localhost links
+
+A `localhost:5173`-style address in chat or other Markdown is a link. Pressing it opens the address over `http` in a new Super Browser tab for that workspace.
+
+- Works with `localhost`, `127.0.0.1` and `[::1]`, with a port and an optional path.
+- The address resolves on the daemon host (where Chromium runs), not on your device.
+- `http://localhost:5173`, `[label](...)` links and code spans keep Paseo's normal behavior. Paseo doesn't let plugins take those over, so write the address without `http://`.
+
 ## Controls
 
 - Toolbar: back, forward, reload, address bar, a combined monitor menu, mobile emulation toggle
@@ -535,10 +543,9 @@ User-supplied `AGENT_BROWSER_*` variables are deliberately ignored.
   isolation boundary between local OS users.
 - `agent-browser` IPC metadata and workspace profile directories are owner-only on POSIX systems.
   The plugin rejects a non-loopback CDP endpoint.
-- Viewer and control tokens coordinate clients already paired to the same Paseo daemon. Plugin RPC
-  callbacks expose no authenticated caller identity, so these human-viewer tokens are a workflow
-  safeguard, not an authorization boundary. The stdio MCP adapter separately uses an
-  opaque, workspace-bound credential.
+- Browser RPCs require `daemon.manage`. A viewer token belongs to the account and session that
+  opened it. Super Browser checks workspace access on attach and again on the first viewer call
+  after 30 seconds. The stdio MCP adapter uses a separate workspace-bound credential.
 - The bundled trusted video helper has tabCapture/debugger access to capture the exact workspace
   tab. It exposes no content scripts, site messages, network host permissions or web-accessible
   resources. User-supplied extensions and page media permissions remain unavailable.
@@ -636,7 +643,7 @@ runs the actual Paseo compiler on both plugin entries.
 Release Please maintains the version, changelog, component tag, and GitHub release from
 Conventional Commits in the monorepo.
 
-Both the Paseo daemon and app must satisfy `>=0.22.4`. Encoded video is opt-in on the daemon and
+Both the Paseo daemon and app must satisfy `>=0.23.0`. Encoded video is opt-in on the daemon and
 requires WebCodecs in a web client; JPEG is always available. The client surface uses React
 Native primitives and works in desktop, web, iOS, and Android Paseo clients.
 

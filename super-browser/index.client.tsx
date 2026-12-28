@@ -1,6 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { AgentAccessSettings } from "./client/agent-access-settings";
 import { contributeSuperBrowserClient, SuperBrowserPanel } from "./client/browser";
+import { browserPanelParamsSchema } from "./client/browser-panel-state";
+import { contributeSuperBrowserLocalhostLinks } from "./client/localhost-link";
 import { contributeSuperBrowserSidebar } from "./client/sidebar";
 
 export default function contribute(client: PluginClientContext) {
@@ -9,6 +11,7 @@ export default function contribute(client: PluginClientContext) {
     title: "Super Browser",
     icon: "PanelsTopLeft",
     locations: ["workspace", "explorer"],
+    params: browserPanelParamsSchema,
     Component: SuperBrowserPanel,
   });
   client.addCommandCenterItem({
@@ -29,10 +32,12 @@ export default function contribute(client: PluginClientContext) {
     Component: AgentAccessSettings,
   });
   const removeSidebar = contributeSuperBrowserSidebar(client);
+  const removeLocalhostLinks = contributeSuperBrowserLocalhostLinks(client);
   const cleanup = contributeSuperBrowserClient(client);
   return () => {
     removeSettings();
     removeSidebar();
+    removeLocalhostLinks();
     return cleanup();
   };
 }
