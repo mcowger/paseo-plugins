@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +69,7 @@ type AgentCreateHook = (
 ) => Promise<AgentCreateRequest>;
 
 type SessionOpenRequest = {
+  cwd?: string;
   agentId: string;
   workspaceId: string | null;
   reason: "create" | "resume" | "refresh" | "import";
@@ -566,6 +567,22 @@ describe("agent access by label", () => {
     ...over,
   });
 
+  it.each([
+    ["tagged", '{"tags":["no-superbrowser"]}', false],
+    ["malformed", "not json", false],
+    ["untagged", '{"tags":[]}', true],
+  ])("applies a %s folder to the exclusion list", async (_name, text, attached) => {
+    const folder = await mkdtemp(join(tmpdir(), "super-browser-open-"));
+    await writeFile(join(folder, ".super-browser.json"), text);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { open: hook } = captureHooks(
+      ready({ mode: "all-except-listed", labels: ["no-superbrowser"] }),
+    );
+    const result = await hook({ request: open({ cwd: folder }) });
+    expect("super-browser" in result.mcpServers).toBe(attached);
+    await rm(folder, { recursive: true, force: true });
+  });
+
   it("injects the adapter and binds a fresh ticket for an agent with a matching label", async () => {
     const { open: hook } = captureHooks(ready({ labels: ["team=blue"] }));
     const result = await hook({ request: open() });
@@ -808,6 +825,27 @@ describe("agent access by provider, workspace and project at session open", () =
     return (hook as unknown as Hook)({ request });
   };
   const gotTool = (result: OpenRequest) => "super-browser" in result.mcpServers;
+
+  it.each([
+    [{ providers: ["codex"] }, false],
+    [{ workspaces: ["ws_a"] }, false],
+    [{ projects: ["proj_1"] }, false],
+    [{ labels: ["team=blue"], providers: ["other"] }, false],
+    [{ projects: ["other"] }, true],
+    [{}, true],
+  ] as const)("applies exclusions %j on resume", async (lists, allowed) => {
+    const request = open({ labels: { team: "blue" } });
+    const result = await run({ mode: "all-except-listed", ...lists }, request);
+    expect(gotTool(result)).toBe(allowed);
+    expect(browserMocks.issueAgentTicket).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+
+  it("withholds the tool when it cannot check project exclusions", async () => {
+    const access = { mode: "all-except-listed", projects: ["proj_1"] };
+    const request = open({ reason: "create" });
+    await expect(run(access, request, context(workspaceList([])))).resolves.toBe(request);
+    expect(browserMocks.issueAgentTicket).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["provider", { providers: ["codex"] }],

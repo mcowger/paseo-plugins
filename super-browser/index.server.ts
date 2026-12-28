@@ -38,6 +38,7 @@ import {
   issueAgentTicket,
   revokeAgentBrowserAccess,
 } from "./server/browser";
+import { readFolderTags } from "./server/folder-tags";
 import { resolveBrowserRuntimeRoot } from "./server/runtime-path";
 import { listAllWorkspaces } from "./server/workspace-list";
 import {
@@ -285,16 +286,11 @@ export default function contribute(server: PluginServerContext) {
     // The env ticket is the only signal that the create hook already stored the server on this agent: the host sends
     // mcpServers as {} to out-of-process plugins, so that field says nothing about what is stored.
     if (ticket) return request;
-    return injectListed(request, context);
+    return injectForSession(request, context);
   });
 
-  // An agent that matches any of the four lists (provider, workspace, project or label) gets the tool here, in every
-  // interactive session it opens: a new agent, a resume, a refresh or an import. A server returned from this hook lasts for
-  // that session only (unlike one added in agent.create, which is stored on the agent), so each open issues and binds a
-  // fresh ticket, and taking a list entry away stops the tool at the agent's next session. Helpers, history reads, sessions
-  // without a workspace, and agents that already hold a create-time ticket are returned at once. Nothing here throws: a
-  // failure leaves the session without the tool instead of failing it.
-  const injectListed = async (
+  // Session-only servers get a fresh ticket on each open, so list changes apply on resume.
+  const injectForSession = async (
     request: PluginSessionOpenRequest,
     context: PluginHookContext | undefined,
   ) => {
@@ -310,17 +306,26 @@ export default function contribute(server: PluginServerContext) {
         (workspace) => workspace.id === workspaceId,
       )?.projectId ?? undefined;
     const access = await readAccess(true);
+    let tagged = labels;
+    if (labels !== undefined && request.cwd !== undefined) {
+      try {
+        tagged = { ...(await readFolderTags(request.cwd)), ...labels };
+      } catch (error) {
+        console.warn(
+          `super-browser: could not read the folder tags (${error instanceof Error ? error.message : "error"}); the session opens without browser access`,
+        );
+        return request;
+      }
+    }
     const allowed = await agentGetsBrowserAtOpen(
       access,
-      { provider, workspaceId: request.workspaceId, labels, background },
+      { provider, workspaceId: request.workspaceId, labels: tagged, background },
       projectOf,
     );
     if (!allowed) return request;
     const ticket = randomBytes(32).toString("base64url");
     if (!(await issueTicketWithinDeadline(ticket))) {
-      console.warn(
-        "super-browser: could not issue a browser ticket for a listed agent; the session opens without it",
-      );
+      console.warn("super-browser: could not issue a browser ticket; the session opens without it");
       return request;
     }
     try {
@@ -331,7 +336,7 @@ export default function contribute(server: PluginServerContext) {
       );
     } catch (error) {
       console.warn(
-        `super-browser: could not bind the browser ticket for a listed agent (${error instanceof Error ? error.message : "error"}); the session opens without it`,
+        `super-browser: could not bind the browser ticket (${error instanceof Error ? error.message : "error"}); the session opens without it`,
       );
       return request;
     }

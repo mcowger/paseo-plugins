@@ -49,6 +49,12 @@ describe("who gets the browser tool", () => {
       true,
     ],
     ["listed and empty: no agent", listed({}), { provider: "p", cwd: "/repos/one" }, false],
+    [
+      "exclusions wait for session labels before attaching a server",
+      agentAccessSchema.parse({ mode: "all-except-listed", labels: ["team"] }),
+      { provider: "p", cwd: "/repos/one" },
+      false,
+    ],
     ["provider listed", listed({ providers: ["p"] }), { provider: "p", cwd: "/x" }, true],
     ["provider not listed", listed({ providers: ["q"] }), { provider: "p", cwd: "/x" }, false],
     [

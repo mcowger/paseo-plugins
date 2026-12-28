@@ -159,12 +159,9 @@ jumps to the chosen workspace's browser panel.
 
 ## Agent MCP access
 
-The plugin automatically injects its stdio MCP adapter only when a new, non-internal agent is
-created with a provider that accepts external MCP servers. Agents that already exist, resumed
-sessions, imported sessions, and Paseo's internal agents are not modified (the one exception is "listed" mode, which is
-applied at every interactive session open, resumed sessions included, to an agent that matches the provider, workspace,
-project or labels list). Paseo's built-in OMP
-provider accepts session MCP servers, so new OMP agents receive the adapter.
+By default the plugin adds its stdio MCP adapter when Paseo creates a non-internal agent.
+Both list modes also check interactive sessions on open, including resumes and imports.
+The provider must accept external MCP servers. Paseo's built-in OMP provider does.
 Pi agents also receive the adapter, but require Pi's optional MCP support to
 launch it.
 
@@ -294,12 +291,17 @@ By default every new agent gets the adapter. Settings, under Super Browser, can 
   when it is created; an agent that matches also gets it in every interactive session it opens later, so an agent
   that existed before it was listed is covered too (below). Separate entries with commas or new lines. An empty
   configuration means no agent.
+- **All except the agents listed below** skips any agent that matches a provider, workspace,
+  project or label. Empty lists exclude nobody. This mode waits for session open so it can check
+  labels and the exact workspace before adding the tool. If a required field or project lookup
+  is unavailable, the session opens without the tool. For example, put the Bots project ID in
+  **Project ids** to skip its workspaces. A separate project under the same folder needs its own ID.
+  Agents that already got the adapter at creation keep it. Start a new agent to apply exclusions to them.
 
-**Every session.** In "listed" mode the session-open hook checks all four lists, not only labels. A server returned
-from that hook lasts for that session only, while one added in `agent.create` is stored on the agent. So an agent that
-matches gets the adapter in every interactive session it opens (a new agent, a resume, a refresh, an import), each time
-with a fresh ticket bound to that agent and its workspace. Taking a provider, workspace, project or label off the list
-stops the tool at that agent's next session; an agent that was given the tool in `agent.create` keeps it. The open
+**Every session.** In both list modes the session-open hook checks all four lists. A server returned
+from that hook lasts for that session only, while one added in `agent.create` is stored on the agent.
+Each eligible session gets a fresh ticket bound to that agent and its workspace. List changes apply
+at the next session unless the agent already has a stored adapter. The open
 request carries the provider, the workspace id and the labels; only the project needs a lookup of the daemon's
 workspaces, made when a project is listed and nothing else matched. A request that lacks one of these fields (older
 Paseo releases send fewer) does not match on it. The provider, workspace, project and labels lists apply only when the request says
@@ -307,6 +309,12 @@ Paseo releases send fewer) does not match on it. The provider, workspace, projec
 those lists fail closed there. This is a behaviour change for labelled helpers on older hosts that do not send the flag:
 an agent chosen by label no longer gets the tool there, where it used to unless the flag was `true`. The setting is read at every interactive session open of an agent that
 has a workspace; in "Every new agent" mode this does nothing more.
+
+**Folder tags.** A folder can tag every agent that runs in it with `.super-browser.json`, for example
+`{"tags": ["no-superbrowser"]}`. A tag matches the **Labels** list like a label with no value, so listing
+`no-superbrowser` there covers scheduled runs and hand-started agents alike. Only the agent's own directory is
+read, not its parents. A malformed file withholds the tool. Tags are not used in **Every new agent** mode, and an
+agent that can write to its folder can change them.
 
 **Labels.** An entry is a label key (`team`: any agent with that label) or `key=value` (`team=blue`:
 that label with exactly that value). Matching is exact and case-sensitive. Labels are not on the

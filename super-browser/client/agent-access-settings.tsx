@@ -20,6 +20,7 @@ import {
 const MODE_OPTIONS: readonly { label: string; value: AgentAccessMode }[] = [
   { label: "Every new agent", value: "all" },
   { label: "Only the agents listed below", value: "listed" },
+  { label: "All except the agents listed below", value: "all-except-listed" },
 ];
 
 type FieldName = "providers" | "workspaces" | "projects" | "labels" | "bodyBytes";
@@ -113,7 +114,7 @@ export function AgentAccessSettings({ theme }: PluginSurfaceProps) {
       <SettingsCard key={settings.revision}>
         <SettingsSelect
           label="Browser tool for"
-          hint="Providers, workspaces and projects apply to agents created from now on; labels apply to every session of a labelled agent. With the lists empty, no agent gets the tool."
+          hint="Any match counts. Empty lists include nobody in Only mode and exclude nobody in All except mode. Agents that got the tool at creation keep it."
           error={settings.saveError}
           value={values.mode}
           options={MODE_OPTIONS}
@@ -126,7 +127,7 @@ export function AgentAccessSettings({ theme }: PluginSurfaceProps) {
         <SettingsInput
           ref={providers}
           label="Provider ids"
-          hint="Separated by commas or new lines. An agent whose provider is listed gets the tool."
+          hint="Separate entries in each list with commas or new lines."
           initialValue={values.providers.join(", ")}
           error={listErrors.providers}
           onChangeText={() => {}}
@@ -135,7 +136,7 @@ export function AgentAccessSettings({ theme }: PluginSurfaceProps) {
         <SettingsInput
           ref={workspaces}
           label="Workspace ids"
-          hint="Every new agent in a listed workspace gets the tool."
+          hint="Matches agents in these workspaces."
           initialValue={values.workspaces.join(", ")}
           error={listErrors.workspaces}
           onChangeText={() => {}}
@@ -144,7 +145,7 @@ export function AgentAccessSettings({ theme }: PluginSurfaceProps) {
         <SettingsInput
           ref={projects}
           label="Project ids"
-          hint="Every new agent in a workspace of a listed project gets the tool."
+          hint="Matches all workspaces in these projects."
           initialValue={values.projects.join(", ")}
           error={listErrors.projects}
           onChangeText={() => {}}
@@ -153,7 +154,7 @@ export function AgentAccessSettings({ theme }: PluginSurfaceProps) {
         <SettingsInput
           ref={labels}
           label="Labels"
-          hint="A label key (team) or key=value (team=blue). An agent with a matching label gets the tool in every session, including after a resume. Labels pick agents for convenience; they do not keep an untrusted agent away from the browser, because any agent with Paseo tools can set its own labels."
+          hint="Match a key (team) or key=value (team=blue) at session open, including on resume. Agents with Paseo tools can change their own labels."
           initialValue={values.labels.join(", ")}
           error={listErrors.labels}
           onChangeText={() => {}}

@@ -1,12 +1,6 @@
 /**
- * Which new agents get the Super Browser tool.
- *
- * "all" injects the adapter into every new agent (the behaviour before this setting existed, and the
- * default). "listed" injects it only when the new agent matches an entry of one of four lists: its
- * provider id, the id of its workspace, the id of its workspace's project, or one of its labels. An empty configuration
- * means no agent. A new agent that matches is given the tool when it is created. An agent that matches any of the four
- * lists also gets the tool in every interactive session it opens, resumed ones included, so an agent that existed before
- * it was listed is covered too.
+ * All and listed can attach the browser at creation. All-except-listed waits for session open
+ * so a label can veto access before a server is stored on the agent.
  *
  * `agent.create` carries the provider and the working directory but no labels and no workspace id, so
  * the workspace is found by matching the directory against the daemon's workspaces.
@@ -15,7 +9,7 @@ import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { DEFAULT_BODY_INLINE_BYTES, MAX_BODY_INLINE_BYTES } from "./agent-inspect";
 
-export const AGENT_ACCESS_MODES = ["all", "listed"] as const;
+export const AGENT_ACCESS_MODES = ["all", "listed", "all-except-listed"] as const;
 export type AgentAccessMode = (typeof AGENT_ACCESS_MODES)[number];
 
 const MAX_ENTRIES = 200;
@@ -156,6 +150,7 @@ export async function agentGetsBrowser(
   listWorkspaces: () => Promise<readonly WorkspaceRef[]>,
 ): Promise<boolean> {
   if (access.mode === "all") return true;
+  if (access.mode === "all-except-listed") return false;
   if (access.providers.includes(agent.provider)) return true;
   if (access.workspaces.length === 0 && access.projects.length === 0) return false;
   try {
@@ -207,27 +202,26 @@ export interface OpenedAgent {
 
 /**
  * True when an agent gets the browser tool in a session it opens (a resume, a refresh, an import, or its first session).
- * It applies to the "listed" mode only; in "all" every new agent already has the tool. The session-open request carries the
- * provider, the workspace id and the labels, so only the project needs a lookup: `projectOf` is called last, only when a
- * project is listed and nothing else matched, and if it throws the project list does not match. A request that lacks a
- * field (older Paseo releases send fewer) simply does not match on that field. All four lists match only when `background`
- * is present and `false`: a host that omits the flag cannot say whether the agent is a background helper, so they fail
- * closed.
+ * Check cheap matches first. If an exclusion cannot be evaluated, withhold the tool.
  */
 export async function agentGetsBrowserAtOpen(
   access: AgentAccess,
   agent: OpenedAgent,
   projectOf: (workspaceId: string) => Promise<string | undefined>,
 ): Promise<boolean> {
-  if (access.mode !== "listed") return false;
-  if (agent.background !== false) return false;
-  if (agent.labels !== undefined && labelMatches(access.labels, agent.labels)) return true;
-  if (agent.provider !== undefined && access.providers.includes(agent.provider)) return true;
-  if (access.workspaces.includes(agent.workspaceId)) return true;
-  if (access.projects.length === 0) return false;
+  if (access.mode === "all" || agent.background !== false) return false;
+  const includeMatches = access.mode === "listed";
+  if (agent.labels !== undefined && labelMatches(access.labels, agent.labels))
+    return includeMatches;
+  if (agent.provider !== undefined && access.providers.includes(agent.provider))
+    return includeMatches;
+  if (access.workspaces.includes(agent.workspaceId)) return includeMatches;
+  if (!includeMatches && agent.labels === undefined && access.labels.length > 0) return false;
+  if (!includeMatches && agent.provider === undefined && access.providers.length > 0) return false;
+  if (access.projects.length === 0) return !includeMatches;
   try {
     const projectId = await projectOf(agent.workspaceId);
-    return projectId !== undefined && access.projects.includes(projectId);
+    return projectId !== undefined && access.projects.includes(projectId) === includeMatches;
   } catch {
     return false;
   }
