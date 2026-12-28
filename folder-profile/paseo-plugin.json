@@ -1,0 +1,8 @@
+{
+  "id": "folder-profile",
+  "$comment": "Add \"name\": \"My plugin\" to set a display name. Add \"icon\": \"assets/icon.png\" for a PNG inside the package. Capture default media screenshots in English (Settings -> Language -> English) using paths relative to this manifest or HTTPS URLs, and put localized screenshots in translations.<locale>.media. Include local assets in package.json files.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.5-nightly.20261227.1"
+  }
+}
