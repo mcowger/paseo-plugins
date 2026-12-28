@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type {
   PluginHookContext,
@@ -39,7 +38,12 @@ import {
   revokeAgentBrowserAccess,
 } from "./server/browser";
 import { readFolderTags } from "./server/folder-tags";
-import { resolveBrowserRuntimeRoot } from "./server/runtime-path";
+import {
+  configureDataDir,
+  DATA_DIR_ENV,
+  resolveBrowserRuntimeRoot,
+  resolveDataDir,
+} from "./server/runtime-path";
 import { removeOrphanProfiles, removeWorkspaceProfile } from "./server/storage-cleanup";
 import { listAllWorkspaces } from "./server/workspace-list";
 import {
@@ -118,12 +122,8 @@ async function issueTicketWithinDeadline(ticket: string): Promise<boolean> {
   }
 }
 
-function paseoHome(): string {
-  return process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-}
-
 function mcpBundlePath(): string {
-  return join(resolveBrowserRuntimeRoot(paseoHome()), "super-browser-mcp.cjs");
+  return join(resolveBrowserRuntimeRoot(resolveDataDir()), "super-browser-mcp.cjs");
 }
 
 /** Fields of the session-open request that only newer Paseo releases send. */
@@ -141,7 +141,7 @@ function browserMcpServer(ticket: string, access: AgentAccess) {
     command: process.execPath,
     args: [mcpBundlePath()],
     env: {
-      PASEO_HOME: paseoHome(),
+      [DATA_DIR_ENV]: resolveDataDir(),
       [TICKET_ENV]: ticket,
       [EVALUATE_ENV]: access.evaluate ? "1" : "0",
       [HAR_RECORDING_ENV]: access.harRecording ? "1" : "0",
@@ -154,6 +154,7 @@ function browserMcpServer(ticket: string, access: AgentAccess) {
 }
 
 export default function contribute(server: PluginServerContext) {
+  configureDataDir(server.dataDir);
   server.registerSettings(browserDisplayPreferences);
   const agentAccess = server.registerSettings(agentAccessSettings);
   // Directory installs never run the manifest build, so prepare the browser runtime in the
@@ -354,25 +355,23 @@ export default function contribute(server: PluginServerContext) {
     await revokeAgentBrowserAccess(agent.id);
   });
 
-  const sweepProfiles = async (paseo: PluginHookContext["paseo"]) => {
+  const sweepProfiles = async () => {
     try {
-      await removeOrphanProfiles(paseoHome(), () => listAllWorkspaces(paseo));
+      // A caller-scoped list would treat other users' workspaces as orphaned.
+      await removeOrphanProfiles(resolveDataDir(), () => listAllWorkspaces(server.paseo));
     } catch (error) {
       console.warn(
         `super-browser: could not remove unused profiles (${error instanceof Error ? error.message : "error"})`,
       );
     }
   };
-  server.addHook("workspace.archive.after", async ({ workspace }, context) => {
+  server.addHook("workspace.archive.after", async ({ workspace }) => {
     await handleWorkspaceArchived(workspace.id);
-    await removeWorkspaceProfile(paseoHome(), workspace.id);
-    await sweepProfiles(context.paseo);
+    await removeWorkspaceProfile(resolveDataDir(), workspace.id);
+    await sweepProfiles();
   });
 
-  // Hosts newer than the 0.22.4 baseline give the entry its own client, so the sweep can run at
-  // startup. Older ones run it at the next workspace archive.
-  const { paseo } = server as PluginServerContext & { paseo?: PluginHookContext["paseo"] };
-  if (paseo) void sweepProfiles(paseo);
+  void sweepProfiles();
 
   return cleanupBrowserServer;
 }

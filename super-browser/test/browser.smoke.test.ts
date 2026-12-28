@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { SessionManager } from "../server/browser";
 import { createRuntimeOwner } from "../server/runtime-owner";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 import { resolveSupervisorPaths, startSupervisorServer } from "../server/supervisor";
 import { SupervisorClient } from "../server/supervisor-client";
 import type { BrowserFrame, BrowserState } from "../shared/browser";
@@ -43,7 +43,7 @@ vi.setConfig({ testTimeout: SMOKE_BUDGET_MS });
 
 it("shares and persists a production agent-browser runtime across supervisor clients", async () => {
   const preparedHome = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-  const runtimeRoot = resolveBrowserRuntimeRoot(preparedHome);
+  const runtimeRoot = resolveBrowserRuntimeRoot(dataDirForHome(preparedHome));
   const binaryPath =
     process.env.PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY ??
     join(
@@ -148,7 +148,7 @@ it("shares and persists a production agent-browser runtime across supervisor cli
   process.env.PASEO_SUPER_BROWSER_CHROMIUM_EXECUTABLE = executablePath;
   process.env.PASEO_HOME = paseoHome;
 
-  const paths = resolveSupervisorPaths(paseoHome);
+  const paths = resolveSupervisorPaths(dataDirForHome(paseoHome));
   const running = await startSupervisorServer(
     await createRuntimeOwner({
       initialUrl: `${origin}/`,

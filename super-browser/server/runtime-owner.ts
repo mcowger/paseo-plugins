@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rm, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   dialogInputSchema,
@@ -25,7 +24,7 @@ import {
 } from "./agent-browser-runtime";
 import { CdpUnknownOutcomeError } from "./cdp";
 import { agentKeyIdentity } from "./keyboard-input";
-import { resolveBrowserRuntimeRoot } from "./runtime-path";
+import { resolveBrowserRuntimeRoot, resolveDataDir } from "./runtime-path";
 import type { JsonValue } from "./runtime-protocol";
 import { workspaceProfileName } from "./storage-cleanup";
 import type { RuntimeOwner } from "./supervisor";
@@ -71,17 +70,13 @@ interface RuntimeOwnerOptions {
   nativeVideo?: boolean;
 }
 
-function paseoHome(): string {
-  return process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-}
-
 /**
  * Files saved for agents (response bodies, HAR recordings) belong to a live browser session. A
  * supervisor starting up has no sessions yet, so whatever is here outlived the supervisor that
  * wrote it.
  */
 export async function removeSessionFiles(): Promise<void> {
-  await rm(join(paseoHome(), "plugin-data", "super-browser", "session-files"), {
+  await rm(join(resolveDataDir(), "session-files"), {
     recursive: true,
     force: true,
   });
@@ -146,9 +141,8 @@ async function tabRuntime(owned: OwnedRuntime, targetId: string): Promise<AgentB
 export async function createRuntimeOwner(
   options: RuntimeOwnerOptions = {},
 ): Promise<RuntimeOwner<OwnedRuntime>> {
-  const home = paseoHome();
-  const root = join(home, "plugin-data", "super-browser");
-  const runtimeRoot = resolveBrowserRuntimeRoot(home);
+  const root = resolveDataDir();
+  const runtimeRoot = resolveBrowserRuntimeRoot(root);
   const sessionFilesRoot = join(root, "session-files");
   const ipcDirectory =
     process.platform === "win32"

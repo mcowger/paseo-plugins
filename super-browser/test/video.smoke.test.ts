@@ -13,7 +13,7 @@ import { build } from "esbuild";
 import { expect, it, vi } from "vitest";
 import { attachToTarget, type CdpConnection, type CdpSession } from "../server/cdp";
 import { createRuntimeOwner } from "../server/runtime-owner";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 import { resolveSupervisorPaths, startSupervisorServer } from "../server/supervisor";
 import { SupervisorClient } from "../server/supervisor-client";
 import type { BrowserState, DevicePresetId } from "../shared/browser";
@@ -125,7 +125,7 @@ const pollDeadline = (attempts: number) => Date.now() + attempts * 250;
 /** Prove mouse and native touch acknowledgements retain fresh encoded playback. */
 async function proveNativeVideo(pointerKind: "mouse" | "touch") {
   const preparedHome = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-  const runtimeRoot = resolveBrowserRuntimeRoot(preparedHome);
+  const runtimeRoot = resolveBrowserRuntimeRoot(dataDirForHome(preparedHome));
   const binaryPath =
     process.env.PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY ??
     join(
@@ -208,7 +208,7 @@ async function proveNativeVideo(pointerKind: "mouse" | "touch") {
       headed: process.platform === "win32",
     });
     let owned: Awaited<ReturnType<typeof owner.create>> | null = null;
-    const paths = resolveSupervisorPaths(home);
+    const paths = resolveSupervisorPaths(dataDirForHome(home));
     running = await startSupervisorServer(
       {
         ...owner,

@@ -52,6 +52,10 @@ const browserMocks = vi.hoisted(() => ({
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 
 vi.mock("../server/browser", () => browserMocks);
+vi.mock("../server/storage-cleanup", () => ({
+  removeOrphanProfiles: vi.fn(),
+  removeWorkspaceProfile: vi.fn(),
+}));
 
 type AgentCreateRequest = {
   config: {

@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntimeOwner } from "../server/runtime-owner";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 import type { JsonValue } from "../server/runtime-protocol";
 import { RuntimeSupervisor } from "../server/supervisor";
 import type { BrowserState } from "../shared/browser";
@@ -53,7 +53,9 @@ async function harness(env: Record<string, string | undefined>, virtualDisplay?:
   process.env.TMPDIR = root;
   process.env.PASEO_HOME = join(root, "home");
   // Same resolution as browser.smoke: explicit overrides, else the runtime prepared in the original PASEO_HOME.
-  const runtimeRoot = resolveBrowserRuntimeRoot(saved.PASEO_HOME ?? join(homedir(), ".paseo"));
+  const runtimeRoot = resolveBrowserRuntimeRoot(
+    dataDirForHome(saved.PASEO_HOME ?? join(homedir(), ".paseo")),
+  );
   process.env.PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY =
     saved.PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY ??
     join(runtimeRoot, "node_modules", ".bin", "agent-browser");

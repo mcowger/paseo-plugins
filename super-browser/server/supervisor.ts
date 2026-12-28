@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ZodType } from "zod";
@@ -50,6 +50,7 @@ import {
 } from "./agent-ticket-store";
 import { SessionManager } from "./browser-policy";
 import { CdpUnknownOutcomeError } from "./cdp";
+import { resolveDataDir } from "./runtime-path";
 import {
   type BridgeLease,
   DEFAULT_BRIDGE_HEARTBEAT_MS,
@@ -1615,15 +1616,8 @@ export interface SupervisorPaths {
   lock: string;
 }
 
-export function resolveSupervisorPaths(
-  paseoHome = process.env.PASEO_HOME ?? join(homedir(), ".paseo"),
-): SupervisorPaths {
-  const root = join(
-    paseoHome,
-    "plugin-data",
-    "super-browser",
-    `supervisor-v${RUNTIME_PROTOCOL_VERSION}`,
-  );
+export function resolveSupervisorPaths(dataDir = resolveDataDir()): SupervisorPaths {
+  const root = join(dataDir, `supervisor-v${RUNTIME_PROTOCOL_VERSION}`);
   const socketId = createHash("sha256").update(root).digest("hex");
   const socket =
     process.platform === "win32"

@@ -9,7 +9,8 @@ import { computeRuntimeFingerprint, readBundleFingerprint } from "./runtime-fing
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const paseoHome = process.env.PASEO_HOME || join(homedir(), ".paseo");
-const pluginDataRoot = join(paseoHome, "plugin-data", "super-browser");
+const pluginDataRoot =
+  process.env.SUPER_BROWSER_DATA_DIR || join(paseoHome, "plugin-data", "super-browser");
 
 async function resolveRuntimeRoot() {
   try {

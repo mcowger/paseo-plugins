@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { SessionManager } from "../server/browser";
 import { createRuntimeOwner } from "../server/runtime-owner";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 import { resolveSupervisorPaths, startSupervisorServer } from "../server/supervisor";
 import { SupervisorClient } from "../server/supervisor-client";
 import type { BrowserFrame, BrowserGestureEvent, BrowserState } from "../shared/browser";
@@ -34,7 +34,7 @@ it("releases a cancelled held drag at its last pointer position and drops late c
   let runtimeRoot: string | null = null;
   const preparedRuntime = () => {
     if (!preparedHome) throw new Error("Set an isolated, prepared PASEO_HOME");
-    runtimeRoot ??= resolveBrowserRuntimeRoot(preparedHome);
+    runtimeRoot ??= resolveBrowserRuntimeRoot(dataDirForHome(preparedHome));
     return runtimeRoot;
   };
   const binaryPath =
@@ -82,7 +82,7 @@ it("releases a cancelled held drag at its last pointer position and drops late c
   roots.push(paseoHome);
   const previous = process.env.PASEO_HOME;
   process.env.PASEO_HOME = paseoHome;
-  const paths = resolveSupervisorPaths(paseoHome);
+  const paths = resolveSupervisorPaths(dataDirForHome(paseoHome));
   const running = await startSupervisorServer(
     await createRuntimeOwner({ initialUrl: `${origin}/`, headed: process.platform === "win32" }),
     paths,

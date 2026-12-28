@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { AgentBrowserRuntime } from "../server/agent-browser-runtime";
 import { RUNTIME_OWNER_VARIABLE } from "../server/process-identity";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -46,7 +46,7 @@ it.skipIf(process.platform !== "linux")(
   "stops the nonce-owned daemon when opening the initial page fails",
   async () => {
     const runtimeRoot = resolveBrowserRuntimeRoot(
-      process.env.PASEO_HOME ?? join(homedir(), ".paseo"),
+      dataDirForHome(process.env.PASEO_HOME ?? join(homedir(), ".paseo")),
     );
     const binaryPath =
       process.env.PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY ??

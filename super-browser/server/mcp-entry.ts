@@ -1,5 +1,3 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -213,10 +211,6 @@ const evaluateToolSchema = z.object({
   timeoutMs: z.number().optional(),
 });
 
-function paseoHome(): string {
-  return process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-}
-
 function asObject(value: JsonValue): Record<string, JsonValue> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Super Browser supervisor returned an invalid response");
@@ -285,7 +279,7 @@ async function main(): Promise<void> {
   if (!ticket) throw new Error(`${TICKET_ENV} is required`);
   const client = new AgentSupervisorClient({
     ticket,
-    paths: resolveSupervisorPaths(paseoHome()),
+    paths: resolveSupervisorPaths(),
   });
   await client.open();
 

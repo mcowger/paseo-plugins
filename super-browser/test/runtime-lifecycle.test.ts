@@ -4,7 +4,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 import { type JsonValue, RUNTIME_PROTOCOL_VERSION } from "../server/runtime-protocol";
 import {
   type RuntimeInstance,
@@ -137,7 +137,7 @@ describe("runtime replacement", () => {
 
       await replaceRuntime(stagingRoot, runtimeRoot);
 
-      expect(resolveBrowserRuntimeRoot(home)).toBe(stagingRoot);
+      expect(resolveBrowserRuntimeRoot(dataDirForHome(home))).toBe(stagingRoot);
       await expect(readFile(join(stagingRoot, "version"), "utf8")).resolves.toBe("new");
       await expect(readFile(join(runtimeRoot, "version"), "utf8")).resolves.toBe("old");
     } finally {
@@ -156,7 +156,7 @@ describe("runtime replacement", () => {
 
       await expect(replaceRuntime(stagingRoot, runtimeRoot)).rejects.toThrow();
 
-      expect(resolveBrowserRuntimeRoot(home)).toBe(runtimeRoot);
+      expect(resolveBrowserRuntimeRoot(dataDirForHome(home))).toBe(runtimeRoot);
       await expect(readFile(join(runtimeRoot, "version"), "utf8")).resolves.toBe("old");
     } finally {
       await rm(home, { recursive: true, force: true });

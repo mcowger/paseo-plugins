@@ -33,10 +33,12 @@ import type {
 import type { BrowserVideoReadInput, BrowserVideoReadReply } from "../shared/browser-video";
 import { createBrowserOperationDiagnostics } from "./browser-operation-diagnostics";
 import { computeRuntimeFingerprint, readBundleFingerprint } from "./runtime-fingerprint";
-import { resolveBrowserRuntimeRoot } from "./runtime-path";
+import { DATA_DIR_ENV, resolveBrowserRuntimeRoot, resolveDataDir } from "./runtime-path";
 import type { JsonValue } from "./runtime-protocol";
 import { resolveSupervisorPaths } from "./supervisor";
 import { SupervisorClient } from "./supervisor-client";
+import { requireWorkspace, ViewerOwners } from "./viewer-access";
+import { listAllWorkspaces } from "./workspace-list";
 
 export type {
   BrowserRuntimeClient,
@@ -288,7 +290,7 @@ async function prepareRuntime(script: string, fingerprint: string): Promise<void
   const child = spawn(process.execPath, [script], {
     env: {
       ...process.env,
-      PASEO_HOME: paseoHome(),
+      [DATA_DIR_ENV]: resolveDataDir(),
       SUPER_BROWSER_BUNDLE_FINGERPRINT: fingerprint,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -326,7 +328,7 @@ let runtimePreparation: Promise<void> | null = null;
  */
 export function ensureBrowserRuntime(): Promise<void> {
   runtimePreparation ??= (async () => {
-    const runtimeRoot = () => resolveBrowserRuntimeRoot(paseoHome());
+    const runtimeRoot = () => resolveBrowserRuntimeRoot(resolveDataDir());
     const supervisorPath = () => join(runtimeRoot(), "supervisor.cjs");
     const directory = await pluginDirectory();
     const script = directory ? join(directory, "scripts", "prepare-runtime.mjs") : null;
@@ -373,7 +375,7 @@ async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boole
  * browser sessions; profiles and logins are preserved.
  */
 async function restartStaleSupervisor(): Promise<void> {
-  const paths = resolveSupervisorPaths(paseoHome());
+  const paths = resolveSupervisorPaths();
   let reported: string | null;
   try {
     const endpoint = JSON.parse(await readFile(paths.endpoint, "utf8")) as {
@@ -387,7 +389,7 @@ async function restartStaleSupervisor(): Promise<void> {
   } catch {
     return; // No supervisor is running; connect() will launch the current bundle.
   }
-  const expected = await readBundleFingerprint(resolveBrowserRuntimeRoot(paseoHome()));
+  const expected = await readBundleFingerprint(resolveBrowserRuntimeRoot(resolveDataDir()));
   if (!expected || reported === expected) return;
   let pid: number;
   try {
@@ -419,12 +421,12 @@ async function restartStaleSupervisor(): Promise<void> {
 
 async function launchSupervisor(): Promise<void> {
   await ensureBrowserRuntime();
-  const supervisorPath = join(resolveBrowserRuntimeRoot(paseoHome()), "supervisor.cjs");
+  const supervisorPath = join(resolveBrowserRuntimeRoot(resolveDataDir()), "supervisor.cjs");
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const child = spawn(process.execPath, [supervisorPath], {
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, PASEO_HOME: paseoHome() },
+    env: { ...process.env, [DATA_DIR_ENV]: resolveDataDir() },
   });
   child.once("spawn", () => {
     child.unref();
@@ -441,7 +443,7 @@ async function getProductionManager(): Promise<RemoteBrowserManager> {
     const manager = new RemoteBrowserManager(
       new SupervisorClient({
         bridgeId: randomUUID(),
-        paths: resolveSupervisorPaths(paseoHome()),
+        paths: resolveSupervisorPaths(),
         launch: launchSupervisor,
       }),
     );
@@ -483,49 +485,78 @@ export async function revokeAgentBrowserAccess(agentId: string): Promise<void> {
   await (await getProductionManager()).revokeAgent(agentId);
 }
 
+const viewerOwners = new ViewerOwners();
+
+/** The manager, once the caller is shown to own the viewer and still see its workspace. */
+async function ownedManager(viewerToken: string, context: PluginHandlerContext) {
+  await viewerOwners.require(viewerToken, context);
+  return getProductionManager();
+}
+
 export async function handleAttachBrowser(
   input: AttachInput,
   context: PluginHandlerContext,
 ): Promise<AttachOutput> {
-  const workspace = await context.paseo.workspaces.ref(input.workspaceId).refresh();
-  if (!workspace) throw new Error("Workspace not found");
-  return (await getProductionManager()).attach(input.workspaceId, input.viewerLabel, input.tabId);
+  await requireWorkspace(context, input.workspaceId);
+  const attached = await (await getProductionManager()).attach(
+    input.workspaceId,
+    input.viewerLabel,
+    input.tabId,
+  );
+  viewerOwners.record(attached.viewerToken, context, input.workspaceId);
+  return attached;
 }
 
-export async function handleListBrowserTabs({
-  viewerToken,
-}: {
-  viewerToken: string;
-}): Promise<ListTabsOutput> {
-  return (await getProductionManager()).listTabs(viewerToken);
+export async function handleListBrowserTabs(
+  {
+    viewerToken,
+  }: {
+    viewerToken: string;
+  },
+  context: PluginHandlerContext,
+): Promise<ListTabsOutput> {
+  return (await ownedManager(viewerToken, context)).listTabs(viewerToken);
 }
 
-export async function handleCreateBrowserTab({
-  viewerToken,
-}: {
-  viewerToken: string;
-}): Promise<CreateTabOutput> {
-  return (await getProductionManager()).createTab(viewerToken);
+export async function handleCreateBrowserTab(
+  {
+    viewerToken,
+  }: {
+    viewerToken: string;
+  },
+  context: PluginHandlerContext,
+): Promise<CreateTabOutput> {
+  return (await ownedManager(viewerToken, context)).createTab(viewerToken);
 }
 
-export async function handleCloseBrowserTab(input: CloseTabInput): Promise<CloseTabOutput> {
-  return (await getProductionManager()).closeTab(input);
+export async function handleCloseBrowserTab(
+  input: CloseTabInput,
+  context: PluginHandlerContext,
+): Promise<CloseTabOutput> {
+  return (await ownedManager(input.viewerToken, context)).closeTab(input);
 }
 
-export async function handleDetachBrowser({ viewerToken }: DetachInput): Promise<DetachOutput> {
+export async function handleDetachBrowser(
+  { viewerToken }: DetachInput,
+  context: PluginHandlerContext,
+): Promise<DetachOutput> {
+  if (!viewerOwners.owns(viewerToken, context)) return { detached: false };
+  viewerOwners.forget(viewerToken);
   return (await getProductionManager()).detach(viewerToken);
 }
 
-export async function handleCloseBrowser(input: CloseInput): Promise<CloseOutput> {
-  return (await getProductionManager()).close(input);
+export async function handleCloseBrowser(
+  input: CloseInput,
+  context: PluginHandlerContext,
+): Promise<CloseOutput> {
+  return (await ownedManager(input.viewerToken, context)).close(input);
 }
 
 export async function handleReopenBrowser(
   input: ReopenInput,
   context: PluginHandlerContext,
 ): Promise<ReopenOutput> {
-  const workspace = await context.paseo.workspaces.ref(input.workspaceId).refresh();
-  if (!workspace) throw new Error("Workspace not found");
+  await requireWorkspace(context, input.workspaceId);
   return (await getProductionManager()).reopen(input.workspaceId);
 }
 
@@ -534,75 +565,99 @@ export async function handleWorkspaceArchived(workspaceId: string): Promise<void
   await (await getProductionManager()).archiveWorkspace(workspaceId);
 }
 
-export async function handleListOpenBrowserWorkspaces(): Promise<ListOpenOutput> {
-  return { workspaceIds: await (await getProductionManager()).listOpenWorkspaceIds() };
+export async function handleListOpenBrowserWorkspaces(
+  _input: unknown,
+  context: PluginHandlerContext,
+): Promise<ListOpenOutput> {
+  const open = await (await getProductionManager()).listOpenWorkspaceIds();
+  if (open.length === 0) return { workspaceIds: open };
+  const visible = new Set((await listAllWorkspaces(context.paseo)).map(({ id }) => id));
+  return { workspaceIds: open.filter((id) => visible.has(id)) };
 }
 
-export async function handleCaptureBrowser({
-  viewerToken,
-  quality,
-  knownFrameId,
-}: CaptureInput): Promise<CaptureOutput> {
-  return (await getProductionManager()).capture(viewerToken, quality, knownFrameId);
+export async function handleCaptureBrowser(
+  { viewerToken, quality, knownFrameId }: CaptureInput,
+  context: PluginHandlerContext,
+): Promise<CaptureOutput> {
+  return (await ownedManager(viewerToken, context)).capture(viewerToken, quality, knownFrameId);
 }
 
-export async function handleAcquireControl({
-  viewerToken,
-  takeover,
-}: AcquireControlInput): Promise<AcquireControlOutput> {
-  return (await getProductionManager()).acquireControl(viewerToken, takeover);
+export async function handleAcquireControl(
+  { viewerToken, takeover }: AcquireControlInput,
+  context: PluginHandlerContext,
+): Promise<AcquireControlOutput> {
+  return (await ownedManager(viewerToken, context)).acquireControl(viewerToken, takeover);
 }
 
-export async function handleReleaseControl({
-  viewerToken,
-  controlToken,
-}: ReleaseControlInput): Promise<ReleaseControlOutput> {
-  return (await getProductionManager()).releaseControl(viewerToken, controlToken);
+export async function handleReleaseControl(
+  { viewerToken, controlToken }: ReleaseControlInput,
+  context: PluginHandlerContext,
+): Promise<ReleaseControlOutput> {
+  return (await ownedManager(viewerToken, context)).releaseControl(viewerToken, controlToken);
 }
 
-export async function handleNavigateBrowser(input: NavigateInput): Promise<NavigateOutput> {
-  return (await getProductionManager()).navigate(input);
+export async function handleNavigateBrowser(
+  input: NavigateInput,
+  context: PluginHandlerContext,
+): Promise<NavigateOutput> {
+  return (await ownedManager(input.viewerToken, context)).navigate(input);
 }
 
-export async function handleResizeBrowser(input: ResizeInput): Promise<ResizeOutput> {
-  return (await getProductionManager()).resize(input);
+export async function handleResizeBrowser(
+  input: ResizeInput,
+  context: PluginHandlerContext,
+): Promise<ResizeOutput> {
+  return (await ownedManager(input.viewerToken, context)).resize(input);
 }
 
-export async function handleSetCaptureDensity(input: DensityInput): Promise<DensityOutput> {
-  return (await getProductionManager()).setCaptureDensity(input);
+export async function handleSetCaptureDensity(
+  input: DensityInput,
+  context: PluginHandlerContext,
+): Promise<DensityOutput> {
+  return (await ownedManager(input.viewerToken, context)).setCaptureDensity(input);
 }
 
 export async function handleApplyDevicePreset(
   input: ApplyDevicePresetInput,
+  context: PluginHandlerContext,
 ): Promise<ApplyDevicePresetOutput> {
-  return (await getProductionManager()).applyDevicePreset(input);
+  return (await ownedManager(input.viewerToken, context)).applyDevicePreset(input);
 }
 
-export async function handleSendBrowserInput(input: SendInput): Promise<SendOutput> {
-  return (await getProductionManager()).sendInput(input);
+export async function handleSendBrowserInput(
+  input: SendInput,
+  context: PluginHandlerContext,
+): Promise<SendOutput> {
+  return (await ownedManager(input.viewerToken, context)).sendInput(input);
 }
 
 /** Human-viewer live gestures use the existing authenticated supervisor, never an agent ticket. */
 export async function handleBeginBrowserGesture(
   input: BeginGestureInput,
+  context: PluginHandlerContext,
 ): Promise<BeginGestureOutput> {
-  return (await getProductionManager()).beginGesture(input);
+  return (await ownedManager(input.viewerToken, context)).beginGesture(input);
 }
 
 export async function handleUpdateBrowserGesture(
   input: UpdateGestureInput,
+  context: PluginHandlerContext,
 ): Promise<UpdateGestureOutput> {
-  return (await getProductionManager()).updateGesture(input);
+  return (await ownedManager(input.viewerToken, context)).updateGesture(input);
 }
 
-export async function handleEndBrowserGesture(input: EndGestureInput): Promise<EndGestureOutput> {
-  return (await getProductionManager()).endGesture(input);
+export async function handleEndBrowserGesture(
+  input: EndGestureInput,
+  context: PluginHandlerContext,
+): Promise<EndGestureOutput> {
+  return (await ownedManager(input.viewerToken, context)).endGesture(input);
 }
 
 export async function handleKeepAliveBrowserGesture(
   input: KeepAliveGestureInput,
+  context: PluginHandlerContext,
 ): Promise<KeepAliveGestureOutput> {
-  return (await getProductionManager()).keepAliveGesture(input);
+  return (await ownedManager(input.viewerToken, context)).keepAliveGesture(input);
 }
 
 export async function handleGetBrowserVideoSettings(): Promise<VideoSettingsOutput> {
@@ -612,8 +667,9 @@ export async function handleGetBrowserVideoSettings(): Promise<VideoSettingsOutp
 /** Host-wide: any current viewer may flip it, and open browsers relaunch to apply it. */
 export async function handleSetBrowserVideoSettings(
   input: SetVideoSettingsInput,
+  context: PluginHandlerContext,
 ): Promise<VideoSettingsOutput> {
-  return (await getProductionManager()).setVideoSettings(input);
+  return (await ownedManager(input.viewerToken, context)).setVideoSettings(input);
 }
 
 export async function cleanupBrowserServer(): Promise<void> {
@@ -621,11 +677,13 @@ export async function cleanupBrowserServer(): Promise<void> {
   if (productionStart) await productionStart.catch(() => undefined);
   productionManager?.disconnect();
   productionManager = null;
+  viewerOwners.clear();
 }
 
 /** Read bounded native video without acquiring control or exposing another transport. */
 export async function handleReadBrowserVideo(
   input: BrowserVideoReadInput,
+  context: PluginHandlerContext,
 ): Promise<BrowserVideoReadReply> {
-  return (await getProductionManager()).readVideo(input);
+  return (await ownedManager(input.viewerToken, context)).readVideo(input);
 }

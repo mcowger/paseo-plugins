@@ -27,7 +27,7 @@ it("removes only profiles of unlisted workspaces", async () => {
   await mkdir(profile("live"));
   await mkdir(profile("gone"));
 
-  const removed = await removeOrphanProfiles(home, async () => {
+  const removed = await removeOrphanProfiles(root, async () => {
     // Opened while the list was in flight, so absent from the answer.
     await mkdir(profile("new"));
     return [{ id: "live" }];
@@ -42,9 +42,9 @@ it("removes only profiles of unlisted workspaces", async () => {
 it("keeps every profile when the list is empty or fails", async () => {
   await mkdir(profile("a"));
 
-  await removeOrphanProfiles(home, async () => []);
+  await removeOrphanProfiles(root, async () => []);
   await expect(
-    removeOrphanProfiles(home, async () => {
+    removeOrphanProfiles(root, async () => {
       throw new Error("daemon unavailable");
     }),
   ).rejects.toThrow("daemon unavailable");
@@ -64,7 +64,7 @@ it("strips superseded builds but keeps the current, own and freshly staged ones"
   }
   await writeFile(join(root, "runtime-current"), `${current}\n`);
 
-  await pruneStaleRuntimes(home, join(root, own));
+  await pruneStaleRuntimes(root, join(root, own));
 
   expect(await readdir(join(root, stale))).toEqual(["super-browser-mcp.cjs"]);
   for (const name of [current, own, staging]) {

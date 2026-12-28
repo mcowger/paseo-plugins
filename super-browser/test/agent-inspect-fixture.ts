@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
 import { createRuntimeOwner } from "../server/runtime-owner";
-import { resolveBrowserRuntimeRoot } from "../server/runtime-path";
+import { dataDirForHome, resolveBrowserRuntimeRoot } from "../server/runtime-path";
 import { resolveSupervisorPaths, startSupervisorServer } from "../server/supervisor";
 import { AgentSupervisorClient, SupervisorClient } from "../server/supervisor-client";
 
@@ -56,7 +56,7 @@ export interface InspectBrowser {
 /** Real supervisor + Chromium + a local fixture server, with an agent ticket already bound. */
 export async function withInspectBrowser(run: (browser: InspectBrowser) => Promise<void>) {
   const preparedHome = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-  const runtimeRoot = resolveBrowserRuntimeRoot(preparedHome);
+  const runtimeRoot = resolveBrowserRuntimeRoot(dataDirForHome(preparedHome));
   const binaryPath =
     process.env.PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY ??
     join(
@@ -98,7 +98,7 @@ export async function withInspectBrowser(run: (browser: InspectBrowser) => Promi
   vi.stubEnv("PASEO_HOME", home);
   vi.stubEnv("PASEO_SUPER_BROWSER_AGENT_BROWSER_BINARY", binaryPath);
   vi.stubEnv("PASEO_SUPER_BROWSER_CHROMIUM_EXECUTABLE", executablePath);
-  const paths = resolveSupervisorPaths(home);
+  const paths = resolveSupervisorPaths(dataDirForHome(home));
   const running = await startSupervisorServer(
     await createRuntimeOwner({
       initialUrl: `${origin}/`,

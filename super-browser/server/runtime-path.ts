@@ -1,13 +1,40 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
-export function resolveBrowserRuntimeRoot(paseoHome: string): string {
-  const pluginDataRoot = join(paseoHome, "plugin-data", "super-browser");
+/** Hands the plugin data directory to the processes the plugin starts. */
+export const DATA_DIR_ENV = "SUPER_BROWSER_DATA_DIR";
+
+let configuredDataDir: string | undefined;
+
+/** Called by the plugin server with the host-provided `server.dataDir`. */
+export function configureDataDir(dataDir: string | undefined): void {
+  configuredDataDir = dataDir;
+}
+
+/** Where the host puts this plugin's data for a Paseo home. */
+export function dataDirForHome(paseoHome: string): string {
+  return join(paseoHome, "plugin-data", "super-browser");
+}
+
+/**
+ * The host's data directory, as configured or inherited. The Paseo home fallback covers the
+ * manifest build, standalone scripts and MCP entries stored by earlier releases.
+ */
+export function resolveDataDir(): string {
+  return (
+    configuredDataDir ??
+    (process.env[DATA_DIR_ENV] ||
+      dataDirForHome(process.env.PASEO_HOME || join(homedir(), ".paseo")))
+  );
+}
+
+export function resolveBrowserRuntimeRoot(dataDir: string): string {
   let directory: string;
   try {
-    directory = readFileSync(join(pluginDataRoot, "runtime-current"), "utf8").trim();
+    directory = readFileSync(join(dataDir, "runtime-current"), "utf8").trim();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return join(pluginDataRoot, "runtime");
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return join(dataDir, "runtime");
     throw error;
   }
   if (
@@ -17,5 +44,5 @@ export function resolveBrowserRuntimeRoot(paseoHome: string): string {
   ) {
     throw new Error("Super Browser runtime pointer is invalid");
   }
-  return join(pluginDataRoot, directory);
+  return join(dataDir, directory);
 }

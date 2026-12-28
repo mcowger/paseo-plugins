@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { createRuntimeOwner } from "./runtime-owner";
 import { RuntimeLostError } from "./runtime-protocol";
 import { PrivateDisplayError } from "./virtual-display";
@@ -16,6 +19,7 @@ vi.mock("./virtual-display", async (importOriginal) => ({
   createPrivateVirtualDisplay: fake.display,
 }));
 vi.mock("./runtime-path", () => ({
+  resolveDataDir: () => process.env.PASEO_HOME,
   resolveBrowserRuntimeRoot: () => "/tmp/owned-runtime-fixture",
 }));
 vi.mock("./agent-browser-runtime", () => ({
@@ -31,6 +35,9 @@ vi.mock("./agent-browser-runtime", () => ({
 afterEach(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
+  const root = mkdtempSync(join(tmpdir(), "super-browser-display-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  vi.stubEnv("PASEO_HOME", root);
   vi.stubEnv("PASEO_SUPER_BROWSER_XVFB", undefined);
   vi.clearAllMocks();
   fake.assertAvailable.mockReset();
