@@ -8,7 +8,7 @@ import {
   useEffect,
   useRef,
 } from "react";
-import { accountSelectionKey, decodePublishedUsage } from "../shared/published-usage";
+import { decodeUsageReports, isAccountSelected } from "../shared/published-usage";
 import { activeRefreshMs } from "../shared/staleness";
 import type { Account } from "../shared/usage";
 
@@ -27,8 +27,7 @@ export function useUsageTarget(hostId: string) {
 export function publishedUsageOptions(hostId: string) {
   return {
     queryKey: ["enterprise-usage", "published", hostId],
-    queryFn: async () =>
-      decodePublishedUsage((await getPaseoClient(hostId).providers.listUsage()).providers),
+    queryFn: async () => decodeUsageReports((await getPaseoClient(hostId).usage.list()).reports),
     staleTime: 30_000,
     retry: false as const,
     networkMode: "always" as const,
@@ -51,7 +50,7 @@ export function selectAccounts(
 ) {
   return selected === undefined
     ? accounts
-    : accounts.filter((account) => selected.includes(accountSelectionKey(provider, account.id)));
+    : accounts.filter((account) => isAccountSelected(selected, provider, account.id));
 }
 
 // Popovers are rendered by the host outside the sidebar's React context tree.

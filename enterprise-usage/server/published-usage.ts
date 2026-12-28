@@ -4,75 +4,28 @@ import { z } from "zod";
 import type { OpenRouterState } from "../shared/openrouter";
 import {
   openRouterAccountId,
+  openRouterSourceId,
   publishedUsagePayloadPrefix,
   publishedUsageVersion,
-  usageSourceIds,
 } from "../shared/published-usage";
-import type { Account } from "../shared/usage";
 
 const accountInput = z.object({ accountId: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+
 // Paseo lists every published report in its context meter and renders each detail's label and
 // value, but never its id. All quota data therefore travels in one detail id, with blank text,
 // so the meter shows no quota data from this plugin.
-function publish(data: unknown): UsageReport {
+export function publishOpenRouter(state: OpenRouterState): UsageReport {
   return {
     status: "available",
     windows: [],
     balances: [],
     details: [
       {
-        id: `${publishedUsagePayloadPrefix}${JSON.stringify({ version: publishedUsageVersion, data })}`,
+        id: `${publishedUsagePayloadPrefix}${JSON.stringify({ version: publishedUsageVersion, data: state })}`,
         label: "",
         value: "",
       },
     ],
-  };
-}
-
-export function publishAccount(account: Account): UsageReport {
-  return publish(account);
-}
-
-export function publishOpenRouter(state: OpenRouterState): UsageReport {
-  return publish(state);
-}
-
-export function createAccountUsageSource(
-  provider: "claude" | "codex",
-  reader: { read(refresh: boolean): Promise<{ accounts: Account[] }> },
-): UsageSourceRegistration {
-  return {
-    id: usageSourceIds[provider],
-    label: provider === "claude" ? "Claude" : "Codex",
-    providers: [provider],
-    input: accountInput,
-    async discover() {
-      const { accounts } = await reader.read(false);
-      return accounts.map((account) => {
-        const accountId = hashAccountKey(account.id);
-        return {
-          key: accountId,
-          label: account.label,
-          harness: account.source ?? "OMP",
-          provider,
-          input: { accountId },
-        };
-      });
-    },
-    async fetch(input) {
-      const { accountId } = accountInput.parse(input);
-      const { accounts } = await reader.read(false);
-      const account = accounts.find((entry) => hashAccountKey(entry.id) === accountId);
-      return account
-        ? publishAccount(account)
-        : {
-            status: "unavailable",
-            problem: {
-              kind: "no_quota",
-              detail: "This account is no longer available on this host.",
-            },
-          };
-    },
   };
 }
 
@@ -81,8 +34,8 @@ export function createOpenRouterUsageSource(reader: {
 }): UsageSourceRegistration {
   const accountId = hashAccountKey(openRouterAccountId);
   return {
-    id: usageSourceIds.openrouter,
-    label: "OpenRouter",
+    id: openRouterSourceId,
+    label: "OpenRouter limits (Enterprise Usage)",
     input: accountInput,
     async discover() {
       // An unconfigured account is not published, so hosts show nothing for it.

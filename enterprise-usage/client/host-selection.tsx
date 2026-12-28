@@ -7,7 +7,11 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { hostPreferences } from "../shared/hosts";
-import { accountSelectionKey, openRouterAccountId } from "../shared/published-usage";
+import {
+  accountSelectionKey,
+  isAccountSelected,
+  openRouterAccountId,
+} from "../shared/published-usage";
 import { useHostUsage } from "./host-usage";
 
 type Choice = (
@@ -129,28 +133,30 @@ function HostAccounts({
       </Text>
     );
   const usage = query.data;
+  const saved = settings.values.accounts[host.serverId];
   const accounts = usage
     ? [
-        ...usage.claude.map((account) => ({
-          key: accountSelectionKey("claude", account.id),
-          label: `Claude · ${account.label}${account.source ? ` (${account.source})` : ""}`,
-        })),
-        ...usage.codex.map((account) => ({
-          key: accountSelectionKey("codex", account.id),
-          label: `Codex · ${account.label}${account.source ? ` (${account.source})` : ""}`,
-        })),
+        ...(["claude", "codex"] as const).flatMap((provider) =>
+          usage[provider].map((account) => ({
+            key: accountSelectionKey(provider, account.id),
+            label: `${provider === "claude" ? "Claude" : "Codex"} · ${account.label}${account.source ? ` (${account.source})` : ""}`,
+            checked: saved === undefined || isAccountSelected(saved, provider, account.id),
+          })),
+        ),
         ...(usage.openrouter
           ? [
               {
                 key: accountSelectionKey("openrouter", openRouterAccountId),
                 label: "OpenRouter · API key",
+                checked:
+                  saved === undefined ||
+                  saved.includes(accountSelectionKey("openrouter", openRouterAccountId)),
               },
             ]
           : []),
       ]
     : [];
-  const selected =
-    settings.values.accounts[host.serverId] ?? accounts.map((account) => account.key);
+  const selected = accounts.filter((account) => account.checked).map((account) => account.key);
   return (
     <View style={{ paddingLeft: 20, gap: 4 }}>
       {query.isError ? (
@@ -163,17 +169,17 @@ function HostAccounts({
       ) : null}
       {!query.isPending && !query.isError && accounts.length === 0 ? (
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-          No published accounts. Install this version of Enterprise Usage on the host and enable
-          Paseo usage reporting.
+          No accounts found. Sign in with OMP, Claude Code or Codex on the host. OpenRouter needs
+          this version of Enterprise Usage there.
         </Text>
       ) : null}
       {accounts.map((account) => (
         <View key={account.key}>
           {choice(
             account.label,
-            selected.includes(account.key),
+            account.checked,
             () => {
-              const next = selected.includes(account.key)
+              const next = account.checked
                 ? selected.filter((key) => key !== account.key)
                 : [...selected, account.key];
               void settings.save(

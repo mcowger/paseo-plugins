@@ -1,8 +1,8 @@
 import {
+  getPaseoClient,
   type PluginPopoverProps,
   type PluginSidebarItemProps,
   type PluginSurfaceProps,
-  useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,13 +18,13 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type DisplayAs, displayPreferences } from "../shared/preferences";
+import type { HostUsage } from "../shared/published-usage";
 import type { SidebarOptions } from "../shared/sidebar";
 import { sidebarStatus } from "../shared/staleness";
-import { type Account, type Balance, codexUsageRpc, usageRpc } from "../shared/usage";
+import type { Account, Balance } from "../shared/usage";
 import {
   publishedUsageOptions,
   selectAccounts,
-  useActiveRefresh,
   useUsagePopover,
   useUsageTarget,
   verticalItemWidth,
@@ -105,91 +105,37 @@ function tone(theme: Theme, value: number | null) {
       ? theme.colors.statusWarning
       : theme.colors.foregroundMuted;
 }
-function useUsage(hostId: string) {
-  const call = useRpc(usageRpc);
+function useAccountUsage(provider: "claude" | "codex", hostId: string) {
   const queryClient = useQueryClient();
   const target = useUsageTarget(hostId);
-  const remote = target.hostId !== target.localHostId;
-  const read = async (refresh = false) =>
-    remote
-      ? {
-          accounts: (
-            await queryClient.fetchQuery({
-              ...publishedUsageOptions(hostId),
-              ...(refresh ? { staleTime: 0 } : {}),
-            })
-          ).claude,
-        }
-      : call({ refresh });
-  const queryKey = ["enterprise-usage", "claude", hostId];
+  const options = publishedUsageOptions(hostId);
   const query = useQuery({
-    queryKey,
-    queryFn: () => read(),
-    staleTime: 30_000,
+    ...options,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
-    retry: false,
-    networkMode: "always",
     select: (data) => ({
-      ...data,
-      accounts: selectAccounts(data.accounts, "claude", target.selectedAccounts),
+      accounts: selectAccounts(data[provider], provider, target.selectedAccounts),
     }),
   });
   const refresh = useMutation({
-    mutationFn: () => read(true),
+    mutationFn: async () => {
+      // Force only this provider's known reports; with none yet, force a new discovery.
+      const reportIds = queryClient
+        .getQueryData<HostUsage>(options.queryKey)
+        ?.[provider].map(({ id }) => id);
+      await getPaseoClient(hostId).usage.list({
+        forceRefresh: true,
+        ...(reportIds?.length ? { reportIds } : {}),
+      });
+      await queryClient.refetchQueries({ queryKey: options.queryKey }, { throwOnError: true });
+    },
     networkMode: "always",
     retry: false,
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
   });
   return {
     query,
     refresh,
     busy: query.isFetching || refresh.isPending,
-    remote,
-    selectedAccounts: target.selectedAccounts,
-  };
-}
-function useCodexUsage(hostId: string) {
-  const call = useRpc(codexUsageRpc);
-  const queryClient = useQueryClient();
-  const target = useUsageTarget(hostId);
-  const remote = target.hostId !== target.localHostId;
-  const read = async (refresh = false) =>
-    remote
-      ? {
-          accounts: (
-            await queryClient.fetchQuery({
-              ...publishedUsageOptions(hostId),
-              ...(refresh ? { staleTime: 0 } : {}),
-            })
-          ).codex,
-        }
-      : call({ refresh });
-  const queryKey = ["enterprise-usage", "codex", hostId];
-  const query = useQuery({
-    queryKey,
-    queryFn: () => read(),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
-    retry: false,
-    networkMode: "always",
-    select: (data) => ({
-      ...data,
-      accounts: selectAccounts(data.accounts, "codex", target.selectedAccounts),
-    }),
-  });
-  const refresh = useMutation({
-    mutationFn: () => read(true),
-    networkMode: "always",
-    retry: false,
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
-  });
-  return {
-    query,
-    refresh,
-    busy: query.isFetching || refresh.isPending,
-    remote,
     selectedAccounts: target.selectedAccounts,
   };
 }
@@ -288,11 +234,10 @@ export function ClaudeUsageSidebar({
   options,
 }: PluginSidebarItemProps & { options: SidebarOptions }) {
   const vertical = options.orientation === "vertical";
-  const { query, refresh } = useUsage(host.id);
+  const { query } = useAccountUsage("claude", host.id);
   const accounts = query.data?.accounts ?? [];
   const Details = useUsagePopover(UsageDetails, host);
   const open = () => openPopover(Details);
-  useActiveRefresh(() => refresh.mutate());
   if (!accounts.length) return null;
   return (
     <View style={{ gap: 4, minWidth: 0 }}>
@@ -300,9 +245,9 @@ export function ClaudeUsageSidebar({
         const item = summary(account);
         const week =
           item && !item.balance
-            ? account.windows.find((entry) => entry.id === "seven-day")
+            ? account.windows.find((entry) => entry.id === "weekly")
             : undefined;
-        const session = account.windows.find((entry) => entry.id === "five-hour");
+        const session = account.windows.find((entry) => entry.id === "five_hour");
         const second = week && session && item?.label === session.label ? week.usedPct : null;
         const status = sidebarStatus(account, query.isError);
         return (
@@ -375,7 +320,7 @@ export function ClaudeUsageSidebar({
   );
 }
 function UsageDetails({ theme, host, layout }: PluginPopoverProps) {
-  const { query, refresh, busy, remote } = useUsage(host.id);
+  const { query, refresh, busy } = useAccountUsage("claude", host.id);
   const accounts = query.data?.accounts ?? [];
   const requestError = query.isError || refresh.isError;
   return (
@@ -441,9 +386,7 @@ function UsageDetails({ theme, host, layout }: PluginPopoverProps) {
         ) : null}
         {!query.isPending && !requestError && !accounts.length ? (
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 20 }}>
-            {remote
-              ? `Claude usage is not published by ${host.label}. Check that Enterprise Usage is installed and enabled on that host.`
-              : `Sign in to Anthropic in OMP or Claude Code on ${host.label}, then refresh to load account usage.`}
+            {`Paseo reports no Claude accounts on ${host.label}. Sign in to Anthropic in OMP or Claude Code there, then refresh.`}
           </Text>
         ) : null}
         {accounts.map((account, index) => (
@@ -599,7 +542,7 @@ function codexPercent(value: number | null, displayAs: DisplayAs) {
   return shown > 0 && shown < 0.01 ? `<0.01%` : `${percentFormat.format(shown)}%`;
 }
 function CodexUsageDetails({ theme, host, layout }: PluginPopoverProps) {
-  const { query, refresh, busy, remote } = useCodexUsage(host.id);
+  const { query, refresh, busy } = useAccountUsage("codex", host.id);
   const settings = useSettings(displayPreferences);
   const displayAs = settings.status === "ready" ? settings.values.displayAs : "used";
   const accounts = query.data?.accounts ?? [];
@@ -742,9 +685,7 @@ function CodexUsageDetails({ theme, host, layout }: PluginPopoverProps) {
         ) : null}
         {!query.isPending && !requestError && !accounts.length ? (
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 20 }}>
-            {remote
-              ? `Codex usage is not published by ${host.label}. Check that Enterprise Usage is installed and enabled on that host.`
-              : `Sign in to OpenAI Codex in OMP on ${host.label}, then refresh to load account usage.`}
+            {`Paseo reports no Codex accounts on ${host.label}. Sign in to OpenAI Codex in OMP or the Codex CLI there, then refresh.`}
           </Text>
         ) : null}
         {accounts.map((account, index) => (
@@ -916,13 +857,12 @@ export function CodexUsageSidebar({
   options,
 }: PluginSidebarItemProps & { options: SidebarOptions }) {
   const vertical = options.orientation === "vertical";
-  const { query, refresh } = useCodexUsage(host.id);
+  const { query } = useAccountUsage("codex", host.id);
   const settings = useSettings(displayPreferences);
   const displayAs = settings.status === "ready" ? settings.values.displayAs : "used";
   const accounts = query.data?.accounts ?? [];
   const Details = useUsagePopover(CodexUsageDetails, host);
   const open = () => openPopover(Details);
-  useActiveRefresh(() => refresh.mutate());
   if (!accounts.length) return null;
   return (
     <View style={{ gap: 4, minWidth: 0 }}>

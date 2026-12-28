@@ -4,9 +4,9 @@ import { accountSelectionKey } from "../shared/published-usage";
 import type { Account } from "../shared/usage";
 import { publishedUsageOptions, selectAccounts } from "./host-usage";
 
-const { getClient, listUsage } = vi.hoisted(() => ({
+const { getClient, list } = vi.hoisted(() => ({
   getClient: vi.fn(),
-  listUsage: vi.fn(),
+  list: vi.fn(),
 }));
 vi.mock("@getpaseo/plugin/client", () => ({ getPaseoClient: getClient }));
 
@@ -24,8 +24,8 @@ afterEach(() => {
 
 describe("published host usage routing", () => {
   it("targets the requested host and shares one collection request across consumers", async () => {
-    getClient.mockReturnValue({ providers: { listUsage } });
-    listUsage.mockResolvedValue({ providers: [] });
+    getClient.mockReturnValue({ usage: { list } });
+    list.mockResolvedValue({ reports: [] });
     const cache = client();
     const results = await Promise.all([
       cache.fetchQuery(publishedUsageOptions("remote-a")),
@@ -33,15 +33,15 @@ describe("published host usage routing", () => {
       cache.fetchQuery(publishedUsageOptions("remote-a")),
     ]);
     expect(getClient).toHaveBeenCalledWith("remote-a");
-    expect(listUsage).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
     expect(results).toEqual(Array(3).fill({ claude: [], codex: [], openrouter: null }));
     await cache.fetchQuery(publishedUsageOptions("remote-a"));
-    expect(listUsage).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it("isolates hosts and forces a new report collection on manual refresh", async () => {
-    getClient.mockReturnValue({ providers: { listUsage } });
-    listUsage.mockResolvedValue({ providers: [] });
+    getClient.mockReturnValue({ usage: { list } });
+    list.mockResolvedValue({ reports: [] });
     const cache = client();
     await cache.fetchQuery(publishedUsageOptions("remote-a"));
     await cache.fetchQuery(publishedUsageOptions("remote-b"));
@@ -51,12 +51,12 @@ describe("published host usage routing", () => {
       "remote-b",
       "remote-a",
     ]);
-    expect(listUsage).toHaveBeenCalledTimes(3);
+    expect(list).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the last host report after failure without reading a different host", async () => {
-    getClient.mockReturnValue({ providers: { listUsage } });
-    listUsage.mockResolvedValueOnce({ providers: [] }).mockRejectedValueOnce(new Error("offline"));
+    getClient.mockReturnValue({ usage: { list } });
+    list.mockResolvedValueOnce({ reports: [] }).mockRejectedValueOnce(new Error("offline"));
     const cache = client();
     const options = publishedUsageOptions("remote-a");
     const previous = await cache.fetchQuery(options);
@@ -67,7 +67,7 @@ describe("published host usage routing", () => {
 });
 
 describe("per-host account presentation", () => {
-  const accounts: Account[] = ["first", "second"].map((id) => ({
+  const accounts: Account[] = ["omp:anthropic.first", "claude:second"].map((id) => ({
     id,
     label: id,
     plan: null,
@@ -85,7 +85,7 @@ describe("per-host account presentation", () => {
   });
 
   it("filters only presentation and never confuses provider account identities", () => {
-    const selected = [accountSelectionKey("claude", "second")];
+    const selected = [accountSelectionKey("claude", "claude:second")];
     expect(selectAccounts(accounts, "claude", selected)).toEqual([accounts[1]]);
     expect(selectAccounts(accounts, "codex", selected)).toEqual([]);
     expect(accounts).toHaveLength(2);
