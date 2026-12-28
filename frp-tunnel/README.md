@@ -1,7 +1,7 @@
 # frp tunnel
 
 Tunnel provider that exposes a local HTTP service (a workspace service or any `tunnel.exposure.open` target) through a
-self-hosted [frp](https://github.com/fatedier/frp) server. Requires Paseo 0.22.4 or later.
+self-hosted [frp](https://github.com/fatedier/frp) server. Requires Paseo 0.23.0 or later.
 
 Each exposure runs `frpc` with a generated `http` proxy on the subdomain Paseo or the template chooses, and
 reports `https://<subdomain>.<subdomainHost>` once frpc logs `start proxy success`. Closing the

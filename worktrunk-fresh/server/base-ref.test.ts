@@ -21,7 +21,8 @@ beforeEach(() => {
   repo = join(root, "repo");
   other = join(root, "other");
   execFileSync("git", ["init", "-q", "-b", "main", "--bare", bare]);
-  execFileSync("git", ["clone", "-q", bare, repo]);
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  git(repo, "remote", "add", "origin", bare);
   git(repo, "commit", "-q", "--allow-empty", "-m", "one");
   git(repo, "push", "-q", "-u", "origin", "main");
   execFileSync("git", ["clone", "-q", bare, other]);

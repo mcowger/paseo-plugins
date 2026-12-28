@@ -66,7 +66,7 @@ usually the higher number.
 
 ## Requirements
 
-- A Paseo nightly newer than **0.22.5-nightly.20261224.1** (daemon and app).
+- Paseo **0.23.0** or later (daemon and app).
 - Node.js with npm on the daemon host (for the one-time `npm install` here; Paseo itself
   needs no npm to run the plugin).
 

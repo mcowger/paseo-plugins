@@ -1,7 +1,7 @@
 # Paseo plugins
 
-Plugins and local experiments for [Paseo](https://paseo.sh/), targeting the Paseo 0.22 plugin API and
-`@getpaseo/*` SDK `0.22.4`; every plugin requires Paseo 0.22.4 or later. A plugin that needs a newer
+Plugins and local experiments for [Paseo](https://paseo.sh/), targeting the Paseo 0.23 plugin API and
+`@getpaseo/*` SDK `0.23.0`; every SDK-managed plugin requires Paseo 0.23.0 or later. A plugin that needs a newer
 host pins its own SDK version in `.paseo-sdk.json`.
 
 Plugins use separate `index.client.tsx` and `index.server.ts` entries with strict `client/`,

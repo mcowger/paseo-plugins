@@ -22,7 +22,7 @@ Options live under Settings → Plugins → Turn speed: what the pill leads with
 (live estimate, decode-window average, or whole-turn rate, switchable from the
 popover), smoothing window for the live number, token format, whether the pill
 carries the cache hit rate, idle-pill visibility, and a manual chars/token
-override. Requires a Paseo nightly newer than 0.22.5-nightly.20261224.1;
+override. Requires Paseo 0.23.0 or later;
 see the README for installing from GitHub or npm.
 Turns are observed live; history from before a plugin reload is not
 reconstructed. Subagents keep their own pills, but the parent also knows about

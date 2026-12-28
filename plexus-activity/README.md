@@ -6,7 +6,7 @@ The panel mirrors the columns an operator actually reads on Plexus's admin Logs 
 tokens, cost, and performance — and updates as requests stream, so a busy Plexus can be watched without
 leaving Paseo. Scope it to a single API key from the panel header when you only care about one client.
 
-Paseo 0.22.4+. [Scope and design rationale](./docs/SCOPE.md).
+Paseo 0.23.0+. [Scope and design rationale](./docs/SCOPE.md).
 
 ## Setup
 
