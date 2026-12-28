@@ -78,6 +78,7 @@ export const MAX_TOKEN_TURNS = 8;
 
 export const foldIndexRpc = defineRpc({
   name: "fold-index",
+  permissions: "workspace.read",
   input: z.object({
     agentId: z.string().min(1).max(256),
     direction: z.enum(["tail", "after", "before"]),

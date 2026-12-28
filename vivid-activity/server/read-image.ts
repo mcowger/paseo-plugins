@@ -160,7 +160,8 @@ export async function handleReadImage(
   const absolutePath = resolveAbsolutePath(input.filePath, agentCwd);
   if (!absolutePath) return { status: "unavailable" };
 
-  const roots = await imageRoots(agentCwd, tempRoots);
+  // The temp directories are shared by every workspace on the host: only the daemon's managers preview from them.
+  const roots = await imageRoots(agentCwd, context.account.permissions.includes("daemon.manage") ? tempRoots : []);
   // Refuse before touching the file system, so outside paths do not reveal whether they exist.
   if (![...roots.lexical, ...roots.real].some((root) => isInside(root, absolutePath))) return { status: "outside" };
   let realPath: string;

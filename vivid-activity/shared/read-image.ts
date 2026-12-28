@@ -19,6 +19,7 @@ export const SUPPORTED_READ_IMAGE_MIMES = new Set([
 
 export const readImageRpc = defineRpc({
   name: "read-image",
+  permissions: "workspace.read",
   input: z.object({
     filePath: z.string().min(1).max(4096),
     // 0.4.1: required. The Agent whose chat shows the read: its working directory bounds the preview.

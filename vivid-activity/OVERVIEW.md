@@ -10,7 +10,7 @@ Expanding a row shows highlighted commands with output and exit code, file reads
 
 ## Settings
 
-No setup is needed. Requires a Paseo nightly newer than 0.22.5-nightly.20261224.1, or Paseo later than 0.22.5. Open the Vivid Activity settings page from Paseo's
+No setup is needed. Requires Paseo 0.23.0 or later. Open the Vivid Activity settings page from Paseo's
 Settings → Plugins, from the Vivid Activity row in the app's sidebar, or from "Open Vivid Activity settings"
 in the Command Center — all three show the same page:
 
@@ -41,7 +41,7 @@ Settings live on the daemon and apply to every connected device; settings saved 
 - To preview an image the agent read, it reads only a regular file of at most 3 MB inside that agent's working directory or the system temp directory, resolving links first. A file that is not an image is not read past its first 32 bytes.
 - For Paseo's create agent row, the server part sends three short rows from the new agent's last 8 timeline entries while the app is in front and the row on screen, asking another connected host for an agent running there; a closed or archived agent is read only when you press Show activity, since reading loads it.
 - While a running row is on screen and the app is in front, it subscribes to running agents' updates, so a row turns amber when approval is requested.
-- It makes no network requests of its own, starts no processes and reads no credentials; it writes only language templates and state in its plugin data folder. Of the environment it uses PASEO_HOME and HOME for that folder and the daemon config, and TMPDIR and HOME for image checks.
+- It makes no network requests of its own, starts no processes and reads no credentials; it writes only language templates and state in its plugin data folder. Of the environment it uses PASEO_HOME and HOME for the daemon config, and TMPDIR and HOME for image checks.
 - Installing from Git runs a preparation step that installs two packages from the public npm registry, pinned by the lockfile: Paseo's protocol package and Prism for highlighting.
 
 ## Known limits

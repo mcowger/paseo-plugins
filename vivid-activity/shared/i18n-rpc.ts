@@ -19,6 +19,7 @@ const language = z.string().max(40);
  */
 export const i18nCatalogRpc = defineRpc({
   name: "i18n.catalog",
+  permissions: "workspace.read",
   input: z.object({ device, have: hash.optional(), hash: hash.optional(), part: z.number().int().min(0).max(255), scope: z.literal("boot").optional() }).strict(),
   output: z.discriminatedUnion("status", [
     z.object({ status: z.literal("unchanged"), language, hash }),

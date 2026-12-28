@@ -23,8 +23,9 @@ const PNG_BYTES = Buffer.from([
 ]);
 
 /** A daemon whose Agents all work in `cwd` (null: it knows no Agent). `asked` collects the ids it was asked about. */
-function contextWithCwd(cwd: string | null, asked: string[] = []): PluginHandlerContext {
+function contextWithCwd(cwd: string | null, asked: string[] = [], permissions = ["daemon.manage", "workspace.read"]): PluginHandlerContext {
   return {
+    account: { permissions },
     paseo: {
       agents: {
         ref: (id: string) => {
@@ -188,6 +189,16 @@ describe("readUpTo", () => {
 });
 
 describe("handleReadImage", () => {
+  it("keeps the shared temp directories from an account that does not manage the daemon", () =>
+    withSandbox(async ({ cwd, temp }) => {
+      writeFileSync(join(cwd, "own.png"), PNG_BYTES);
+      writeFileSync(join(temp, "other.png"), PNG_BYTES);
+      const context = contextWithCwd(cwd, [], ["workspace.read"]);
+      const call = (filePath: string) => handleReadImage({ filePath, agentId: "agent-1" }, context, [temp]);
+      expect((await call(join(cwd, "own.png"))).status).toBe("ok");
+      expect(await call(join(temp, "other.png"))).toEqual({ status: "outside" });
+    }));
+
   it("returns base64 for an image in the agent cwd", async () => {
     await withSandbox(async ({ cwd, temp }) => {
       const file = join(cwd, "shot.png");

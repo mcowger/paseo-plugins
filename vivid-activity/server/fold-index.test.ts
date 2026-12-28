@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import contribute from "../index.server";
 import { forgetAgentTurns, forgetTurnStarts, handleFoldIndex, knownTurnStart, noteAgentClosed, noteTurnStarted, turnMemoSize, turnName } from "./fold-index";
@@ -163,7 +166,11 @@ describe("turn starts of closed Agents (0.5.0)", () => {
     forgetTurnStarts();
     const handlers = new Map<string, (event: unknown) => void>();
     const removed: string[] = [];
+    const dataDir = mkdtempSync(join(tmpdir(), "vivid-fold-"));
+    onTestFinished(() => rmSync(dataDir, { recursive: true, force: true }));
     const server = {
+      dataDir,
+      paseo: context(async () => null).paseo,
       registerSettings: () => ({ read: async () => ({ status: "ready", values: { language: "zh-CN" } }), subscribe: () => () => undefined }),
       handle: () => undefined,
       on: (name: string, handler: (event: unknown) => void) => {

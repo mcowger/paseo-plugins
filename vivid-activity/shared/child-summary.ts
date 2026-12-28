@@ -13,6 +13,7 @@ export const childSummaryRowSchema = z.object({
 export type ChildSummaryRow = z.output<typeof childSummaryRowSchema>;
 export const childSummaryRpc = defineRpc({
   name: "child-summary",
+  permissions: "workspace.read",
   input: z.object({
     agentId: z.string().min(1).max(256),
     /** Explicit user action may load a closed child's history, as in 0.5.0. */

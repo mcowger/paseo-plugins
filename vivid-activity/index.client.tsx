@@ -217,7 +217,14 @@ export default function contribute(client: PluginClientContext) {
   const takeover = startTakeover({
     register,
     read: async () => {
-      const [result] = await Promise.all([client.rpc(readSettings, {}), i18n.ready()]);
+      const [result] = await Promise.all([
+        client.rpc(readSettings, {}).catch((error: unknown) => {
+          // Only the daemon's managers may read plugin settings. Everyone else gets the defaults, as the rows do.
+          if ((error as { code?: unknown } | null)?.code !== "access_denied") throw error;
+          return { status: "ready" as const, values: activitySettings.schema.parse({}) };
+        }),
+        i18n.ready(),
+      ]);
       if (result.status !== "ready") return null;
       const fold = foldFromValues(result.values);
       if (fold) foldRuntime.setSettings(fold);

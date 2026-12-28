@@ -135,6 +135,7 @@ const cursorSchema = z.object({ epoch: z.string().min(1).max(200), seq: z.number
  */
 export const turnPromptRpc = defineRpc({
   name: "turn-prompt",
+  permissions: "workspace.read",
   input: z.object({
     agentId: z.string().min(1).max(256),
     at: cursorSchema.nullable(),

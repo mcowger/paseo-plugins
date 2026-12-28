@@ -191,7 +191,7 @@ The plugin makes no network requests and starts no processes. It reads language 
   the system temp directory (`os.tmpdir()`, plus `/tmp` on macOS): regular files up to 3 MB, links resolved before
   the check, the opened file checked again, and no more than the first 32 bytes of a file that is not an image
   (`server/read-image.ts`).
-- It reads no credentials. It uses `PASEO_HOME` or `HOME` for language files and the daemon config, and `TMPDIR` and `HOME` for image checks.
+- It reads no credentials. It uses `PASEO_HOME` or `HOME` for the daemon config, and `TMPDIR` and `HOME` for image checks.
 - Expanding a row for Paseo's create agent tool makes the server part read the last 8 entries of the new agent's
   timeline and send the app three short rows (about 500 bytes), while the app is in the foreground and the card is on
   screen; at most every five seconds while the agent keeps changing. Before each read it starts by itself, it asks
@@ -204,7 +204,7 @@ plugins that redraw the same rows.
 
 ## Install
 
-Requires a Paseo nightly newer than 0.22.5-nightly.20261224.1, or Paseo later than 0.22.5. Git installs run the manifest's preparation step,
+Requires Paseo 0.23.0 or later. Git installs run the manifest's preparation step,
 `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`, which installs the two runtime packages from the lockfile:
 `@getpaseo/protocol` (types and a tool name helper the bundle imports) and `prismjs`.
 

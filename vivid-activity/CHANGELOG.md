@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Require a Paseo nightly newer than 0.22.5-nightly.20261224.1, or Paseo later than 0.22.5.
+- Accounts with workspace access now get activity rows, fold summaries, details and translations on a shared daemon. They see the default settings; changing settings and listing language files still needs permission to manage the daemon.
+- Image previews from the host's temp directories now need permission to manage the daemon. Previews from the agent's working directory are unchanged.
+- Requires Paseo 0.23.0 or later.
 - Work rows are closer together: 2px apart in compact density and 4px in standard, now that Paseo stacks plugin work rows without a gap.
 - Provider subagent progress, pending approvals, light/dark colors and the pinned prompt use Paseo's plugin APIs directly; a wait row now shows subagents that started before it was on screen.
 - A provider switch ends a folded segment as soon as it arrives.

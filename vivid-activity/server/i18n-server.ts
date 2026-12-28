@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants, readFileSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   assembleCatalog,
@@ -27,7 +26,7 @@ import { splitReply } from "./client-chunks";
  * The plugin's languages on the server: the built-in catalogs, the user's own files, the Language setting, the two
  * RPCs and the translator for text the server writes itself. Copied to `<plugin>/server/i18n-server.ts`.
  *
- * Users add a language as `<code>.json` in `$PASEO_HOME/plugin-data/<plugin id>/locales/`. The service keeps
+ * Users add a language as `<code>.json` in `locales/` under the plugin's data directory (`server.dataDir`). The service keeps
  * `templates/en.json`, `templates/zh-CN.json` and a README there, and reads the folder when a client asks (no file
  * watching: the account's inotify instances are scarce). Only messages the plugin has are used, each checked against
  * its English placeholders; anything missing or unusable shows in English.
@@ -37,8 +36,6 @@ export interface LocaleOptions {
   pluginId: string;
   /** Per built-in language, its catalogs in order (the plugin's own, then kit's). Must include zh-CN and en. */
   builtins: { readonly [language: string]: readonly Catalog[] };
-  /** The daemon's home; default PASEO_HOME, else ~/.paseo (tests pass a temporary folder). */
-  home?: string;
   log?: (message: string, details?: Record<string, unknown>) => void;
 }
 
@@ -72,14 +69,6 @@ function bootOf(entry: Built): { hash: string; text: string } {
     entry.boot = { text, hash: createHash("sha256").update(`boot\n${entry.language}\n${text}`).digest("hex").slice(0, 16) };
   }
   return entry.boot;
-}
-
-/** `PASEO_HOME` (a leading `~` expands), else Paseo's default `~/.paseo`. */
-export function paseoHome(env: Record<string, string | undefined> = process.env): string {
-  let home = env.PASEO_HOME?.trim() || join(homedir(), ".paseo");
-  if (home === "~") home = homedir();
-  else if (home.startsWith("~/")) home = join(homedir(), home.slice(2));
-  return resolve(home);
 }
 
 // i18n-ignore: the folder's README speaks to translators in both languages on purpose.
@@ -144,9 +133,8 @@ async function readRegularFile(path: string, limit: number): Promise<{ text: str
 export function createLocaleService(server: PluginServerContext, options: LocaleOptions): LocaleService {
   const english = options.builtins[FALLBACK_LANGUAGE], chinese = options.builtins[SOURCE_LANGUAGE];
   if (!english?.length || !chinese?.length) throw new Error("i18n: the built-in zh-CN and en catalogs are required");
-  const base = join(options.home ?? paseoHome(), "plugin-data", options.pluginId);
-  const folder = join(base, "locales");
-  const statePath = join(base, "i18n-state.json");
+  const folder = join(server.dataDir, "locales");
+  const statePath = join(server.dataDir, "i18n-state.json");
   const builtinCodes = Object.keys(options.builtins);
   const ids = Array.from(new Set([...english.flatMap(catalogIds), ...chinese.flatMap(catalogIds)]));
   // Users translate the English; a message's placeholders are checked against it.
@@ -167,7 +155,7 @@ export function createLocaleService(server: PluginServerContext, options: Locale
   let disposed = false;
 
   const remember = () => {
-    void mkdir(base, { recursive: true })
+    void mkdir(server.dataDir, { recursive: true })
       .then(() => writeIfChanged(statePath, `${JSON.stringify({ device, setting })}\n`))
       .catch((error) => log("i18n: cannot save the language state", { error: errorText(error) }));
   };
@@ -298,8 +286,10 @@ export function createLocaleService(server: PluginServerContext, options: Locale
     prepare().catch((error) => log("i18n: cannot prepare the language folder", { folder, error: errorText(error) })),
   ]).then(rebind);
 
-  server.handle(i18nCatalogRpc, async (input) => {
-    noteDevice(input.device);
+  server.handle(i18nCatalogRpc, async (input, context) => {
+    // The server's own text follows the last device that manages the daemon; other accounts only read their catalog.
+    const manages = context.account.permissions.includes("daemon.manage");
+    if (manages) noteDevice(input.device);
     if (input.part > 0) {
       const entry = input.hash ? byHash.get(input.hash) : undefined;
       if (!entry) throw new Error("The language catalog changed; load it again.");
@@ -308,7 +298,7 @@ export function createLocaleService(server: PluginServerContext, options: Locale
       return { status: "ok" as const, language: entry.language, hash: entry.hash, part: input.part, parts: parts.length, text: parts[input.part]! };
     }
     const entry = await current(normalizeLanguage(input.device) || device);
-    if (normalizeLanguage(input.device) === device) bindServer(entry);
+    if (manages && normalizeLanguage(input.device) === device) bindServer(entry);
     if (input.have === entry.hash) return { status: "unchanged" as const, language: entry.language, hash: entry.hash };
     if (input.scope === "boot") {
       const boot = bootOf(entry);
