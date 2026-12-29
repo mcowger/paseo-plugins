@@ -3,15 +3,16 @@ import {
   useNewWorkspace,
   useSettings,
 } from "@getpaseo/plugin/client";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Text } from "react-native";
 import { policySettings, preferredIsolation, resolveMode } from "../shared/policy";
+import { createPreselection } from "./preselection";
 
 /** Preselects the project's isolation. Paseo remounts it when the project or host changes. */
 export function PolicyItem({ theme }: PluginNewWorkspaceItemProps) {
   const newWorkspace = useNewWorkspace();
   const settings = useSettings(policySettings);
-  const applied = useRef(false);
+  const [preselect] = useState(createPreselection);
 
   const projectId = newWorkspace.project?.id;
   const mode =
@@ -21,15 +22,8 @@ export function PolicyItem({ theme }: PluginNewWorkspaceItemProps) {
   const preferred = preferredIsolation(mode);
 
   useEffect(() => {
-    if (applied.current || preferred === null) return;
-    newWorkspace.setIsolation(preferred).then(
-      () => {
-        applied.current = true;
-      },
-      // The project cannot make worktrees (yet); retried when the screen's state changes.
-      () => {},
-    );
-  }, [preferred, newWorkspace]);
+    if (preferred !== null) preselect(newWorkspace, preferred);
+  }, [preferred, newWorkspace, preselect]);
 
   if (mode !== "always-local" && mode !== "always-worktree") return null;
   return (
