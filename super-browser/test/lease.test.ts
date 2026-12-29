@@ -462,6 +462,19 @@ describe("SessionManager control leases", () => {
     await expect(navigate({ ...current, bridgeEpoch: current.bridgeEpoch! + 1 })).rejects.toThrow(
       "bridge state is stale",
     );
+    // goto does not depend on the page the caller last saw.
+    await expect(
+      manager.navigate({
+        viewerToken: viewer.viewerToken,
+        controlToken: control.controlToken,
+        expected: {
+          ...current,
+          navigationGeneration: current.navigationGeneration + 1,
+          viewportGeneration: current.viewportGeneration + 1,
+        },
+        action: { kind: "goto", url: "https://example.test/next" },
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("releases a compound gesture when navigation makes its frame stale", async () => {

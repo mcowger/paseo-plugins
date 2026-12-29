@@ -1201,7 +1201,9 @@ export class SessionManager {
   async navigate(input: NavigateInput): Promise<{ state: BrowserState }> {
     const session = this.requireViewer(input.viewerToken);
     return this.serialize(session, async () => {
-      this.requireMutationAccess(session, input);
+      // goto names its destination, so a redirect or in-page route change since the
+      // caller last looked cannot make it act on the wrong page.
+      this.requireMutationAccess(session, input, input.action.kind === "goto");
       await this.cancelGesture(session);
       const navigationGeneration = session.navigationGeneration;
       if (input.action.kind === "goto")
@@ -2023,12 +2025,13 @@ export class SessionManager {
         bridgeEpoch?: number | undefined;
       };
     },
+    pageIndependent = false,
   ): void {
     this.requireActionAccess(session, input.viewerToken, input.controlToken);
     if (input.expected.sessionId !== session.sessionId) throw new Error("Browser session is stale");
-    if (input.expected.navigationGeneration !== session.navigationGeneration)
+    if (!pageIndependent && input.expected.navigationGeneration !== session.navigationGeneration)
       throw new Error("Browser navigation state is stale");
-    if (input.expected.viewportGeneration !== session.viewportGeneration)
+    if (!pageIndependent && input.expected.viewportGeneration !== session.viewportGeneration)
       throw new Error("Browser viewport state is stale");
     if (input.expected.runtimeId && input.expected.runtimeId !== session.runtimeId)
       throw new Error("Browser runtime is stale");

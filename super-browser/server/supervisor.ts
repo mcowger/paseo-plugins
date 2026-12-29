@@ -954,6 +954,13 @@ export class RuntimeSupervisor<Runtime extends RuntimeInstance = RuntimeInstance
         if (binding.viewerToken === usedViewerToken) binding.viewerToken = null;
         throw new RuntimeProtocolError("AUTHENTICATION_FAILED", this.lapseMessage(error));
       }
+      if (
+        error instanceof Error &&
+        /^Browser (navigation|viewport) state is stale$/.test(error.message)
+      )
+        throw new Error(
+          `${error.message}: the page changed since you last observed it. Call super_browser_capture with mode "state", then retry.`,
+        );
       throw error;
     }
   }
